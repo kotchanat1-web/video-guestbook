@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <title>สมุดอวยพรวิดีโอ</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="สมุดอวยพร">
+  <meta name="theme-color" content="#143c33">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-state="staff">
+
+  <!-- ============ หน้าจอแขก ============ -->
+  <main id="booth" aria-live="polite">
+    <video id="camera" class="fill mirrored" playsinline muted></video>
+
+    <section class="screen idle">
+      <img id="couplePhoto" alt="" hidden>
+      <div class="invite">
+        <p class="names" id="names"></p>
+        <p class="date" id="date"></p>
+        <svg class="phone" viewBox="0 0 240 150" aria-hidden="true">
+          <g class="handset">
+            <path d="M22 62c-7-19 3-34 22-40 50-15 102-15 152 0 19 6 29 21 22 40-3 8-10 11-18 9l-27-6c-7-2-11-7-11-14V41c-28-6-56-6-84 0v10c0 7-4 12-11 14l-27 6c-8 2-15-1-18-9z"/>
+          </g>
+          <path class="base" d="M78 70h84l34 56c5 9 0 18-10 18H54c-10 0-15-9-10-18z"/>
+          <circle class="dial" cx="120" cy="108" r="22"/>
+        </svg>
+        <h1>ยกหูเพื่อฝากคำอวยพร</h1>
+        <button id="touchStart" class="guest-button" type="button">หรือแตะตรงนี้เพื่อเริ่ม</button>
+        <p id="idleWarning" class="idle-warning" hidden></p>
+      </div>
+    </section>
+
+    <section class="screen greeting">
+      <video id="greetingVideo" class="fill contain" playsinline></video>
+      <p class="caption">ฟังจากหูโทรศัพท์ได้เลย</p>
+    </section>
+
+    <section class="screen countdown">
+      <p class="question"></p>
+      <p id="count" class="count">3</p>
+      <p class="caption">มองกล้องแล้วเตรียมพูด</p>
+    </section>
+
+    <section class="screen recording">
+      <p class="question"></p>
+      <div class="record-bar">
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span>กำลังอัด</span>
+        <span id="remaining" class="remaining"></span>
+      </div>
+      <button id="touchStop" class="guest-button" type="button">แตะเพื่อจบ</button>
+      <p class="caption hang-hint">พูดจบแล้ววางหูได้เลย</p>
+    </section>
+
+    <section class="screen saving"><h1>กำลังบันทึก</h1></section>
+
+    <section class="screen thanks">
+      <h1>ขอบคุณสำหรับคำอวยพร</h1>
+      <p id="thanksHint" class="sub"></p>
+    </section>
+
+    <section class="screen problem">
+      <h1>ขอเวลาสักครู่</h1>
+      <p class="sub">กรุณาเรียกทีมงานที่บูธ</p>
+      <p id="problemDetail" class="detail"></p>
+      <button id="problemRetry" class="guest-button" type="button">ทีมงาน: แตะเพื่อเปิดระบบใหม่</button>
+    </section>
+
+    <!-- ทีมงาน: กดมุมขวาบนค้าง 3 วินาที -->
+    <button id="staffCorner" type="button" aria-label="เมนูทีมงาน กดค้าง 3 วินาที"></button>
+  </main>
+
+  <!-- ============ หน้าจอทีมงาน ============ -->
+  <div id="staff">
+    <header>
+      <h1>สมุดอวยพรวิดีโอ</h1>
+      <nav>
+        <button type="button" data-tab="check" aria-pressed="true">เช็กระบบ</button>
+        <button type="button" data-tab="settings" aria-pressed="false">ตั้งค่างาน</button>
+        <button type="button" data-tab="clips" aria-pressed="false">คลิป <span id="clipCount"></span></button>
+      </nav>
+      <button id="openBooth" class="primary" type="button">เปิดบูธ</button>
+    </header>
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <section class="tab" id="tab-check">
+      <div class="preview">
+        <video id="checkCamera" class="mirrored" playsinline muted></video>
+        <button id="openCamera" class="primary" type="button">เปิดกล้องและไมค์</button>
+      </div>
+      <div class="checks">
+        <div class="row">
+          <h2>ไมค์หูโทรศัพท์</h2>
+          <select id="micSelect" aria-label="เลือกไมค์" disabled><option>เปิดกล้องและไมค์ก่อน</option></select>
+          <div class="meter"><span id="meter"></span></div>
+          <p>พูดใส่หูแล้วแถบต้องขยับ ถ้าขยับตอนพูดใส่ iPad แทน ให้เลือกไมค์ใหม่</p>
+          <button id="testSound" type="button">ลองเสียงตี๊ด</button>
+        </div>
+        <div class="row">
+          <h2>สวิตช์ยกหู</h2>
+          <p id="hookStatus" class="status"></p>
+          <button id="learnHook" type="button">ตั้งสวิตช์</button>
+        </div>
+        <div class="row">
+          <h2>พื้นที่เก็บคลิป</h2>
+          <p id="storageStatus" class="status">กำลังเช็ก</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab" id="tab-settings" hidden>
+      <form id="settingsForm" autocomplete="off">
+        <div class="column">
+          <label>ชื่อบ่าวสาว <input name="names" maxlength="60" placeholder="เช่น แพร &amp; ต้น"></label>
+          <label>วันงานหรือข้อความใต้ชื่อ <input name="date" maxlength="60" placeholder="เช่น 14 กุมภาพันธ์ 2570"></label>
+          <label>คำถามชวนพูด บรรทัดละ 1 ข้อ <textarea name="questions" rows="6"></textarea></label>
+        </div>
+        <div class="column">
+          <div class="file">
+            <span>รูปบ่าวสาว หน้ารอ</span>
+            <label class="button">เลือกรูป<input id="photoFile" type="file" accept="image/*"></label>
+            <button type="button" id="photoClear">เอาออก</button>
+            <small id="photoStatus"></small>
+          </div>
+          <div class="file">
+            <span>วิดีโอทักทาย เล่นตอนยกหู</span>
+            <label class="button">เลือกวิดีโอ<input id="greetingFile" type="file" accept="video/*"></label>
+            <button type="button" id="greetingClear">เอาออก</button>
+            <small id="greetingStatus"></small>
+          </div>
+          <label>อัดได้นานสุด
+            <select name="maxSeconds">
+              <option value="30">30 วินาที</option>
+              <option value="60">1 นาที</option>
+              <option value="90">1 นาทีครึ่ง</option>
+              <option value="120">2 นาที</option>
+              <option value="180">3 นาที</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" name="touch"> แสดงปุ่มแตะบนจอ เผื่อสวิตช์มีปัญหา</label>
+          <label>รหัสเข้าเมนูทีมงาน (ตัวเลข เว้นว่างได้)
+            <input name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="8">
+          </label>
+        </div>
+      </form>
+    </section>
+
+    <section class="tab" id="tab-clips" hidden>
+      <div class="export">
+        <p id="exportStatus"></p>
+        <button id="exportNext" class="primary" type="button"></button>
+        <button id="deleteExported" class="danger" type="button">ลบคลิปที่ส่งออกแล้ว</button>
+      </div>
+      <p class="empty" id="noClips">ยังไม่มีคลิป กดเปิดบูธแล้วลองยกหูอัดดูได้เลย</p>
+      <ul id="clipList"></ul>
+    </section>
+  </div>
+
+  <dialog id="pinDialog">
+    <form method="dialog">
+      <label>รหัสทีมงาน <input id="pinInput" type="password" inputmode="numeric" autocomplete="off"></label>
+      <div><button type="submit" value="cancel" formnovalidate>กลับ</button>
+      <button type="submit" value="ok" class="primary">เข้าเมนู</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="playDialog">
+    <video id="player" controls playsinline></video>
+    <button id="closePlayer" type="button">ปิด</button>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

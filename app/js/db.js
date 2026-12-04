@@ -1,0 +1,81 @@
+// ที่เก็บข้อมูลในเครื่อง (IndexedDB)
+// คลิปถูกเขียนลงเครื่องเป็นก้อนระหว่างอัด ถ้าแอปปิดกลางคันจะเสียแค่ไม่กี่วินาทีท้าย
+
+const DB_NAME = 'wedding-guestbook';
+export const EMPTY_CLIP = 20_000; // เล็กกว่านี้มีแค่หัวไฟล์ ไม่มีภาพ เปิดไม่ได้
+let dbPromise;
+
+function open() {
+  dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      db.createObjectStore('kv');
+      db.createObjectStore('clips', { keyPath: 'id', autoIncrement: true });
+      db.createObjectStore('chunks', { keyPath: ['clipId', 'seq'] });
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      // iPadOS อาจปิดการเชื่อมต่อเองเมื่อแอปอยู่เบื้องหลัง ให้เปิดใหม่ครั้งถัดไป
+      db.onclose = () => { dbPromise = undefined; };
+      resolve(db);
+    };
+    req.onerror = () => { dbPromise = undefined; reject(req.error); };
+  });
+  return dbPromise;
+}
+
+async function run(stores, mode, work) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(stores, mode);
+    const req = work(tx);
+    tx.oncomplete = () => resolve(req?.result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error('บันทึกข้อมูลไม่สำเร็จ'));
+  });
+}
+
+const chunkRange = (clipId) => IDBKeyRange.bound([clipId, 0], [clipId, Infinity]);
+
+export const getValue = (key) => run('kv', 'readonly', (tx) => tx.objectStore('kv').get(key));
+export const setValue = (key, value) => run('kv', 'readwrite', (tx) => tx.objectStore('kv').put(value, key));
+export const deleteValue = (key) => run('kv', 'readwrite', (tx) => tx.objectStore('kv').delete(key));
+
+export const createClip = (clip) => run('clips', 'readwrite', (tx) => tx.objectStore('clips').add(clip));
+export const listClips = () => run('clips', 'readonly', (tx) => tx.objectStore('clips').getAll());
+
+export const updateClip = (id, changes) => run('clips', 'readwrite', (tx) => {
+  const store = tx.objectStore('clips');
+  const req = store.get(id);
+  req.onsuccess = () => { if (req.result) store.put({ ...req.result, ...changes }); };
+});
+
+export const addChunk = (clipId, seq, data) =>
+  run('chunks', 'readwrite', (tx) => tx.objectStore('chunks').put({ clipId, seq, data }));
+
+export const deleteClip = (id) => run(['clips', 'chunks'], 'readwrite', (tx) => {
+  tx.objectStore('clips').delete(id);
+  tx.objectStore('chunks').delete(chunkRange(id));
+});
+
+export async function readClip(clip) {
+  const chunks = await run('chunks', 'readonly', (tx) => tx.objectStore('chunks').getAll(chunkRange(clip.id)));
+  return new Blob(chunks.map((c) => c.data), { type: clip.type });
+}
+
+// เก็บกวาดคลิปที่ค้างสถานะ "กำลังอัด" จากการที่แอปปิดกลางคัน
+export async function recoverClips() {
+  let recovered = 0;
+  for (const clip of await listClips()) {
+    if (clip.status !== 'recording') continue;
+    const blob = await readClip(clip);
+    if (blob.size < EMPTY_CLIP) {
+      await deleteClip(clip.id);
+    } else {
+      await updateClip(clip.id, { status: 'recovered', size: blob.size });
+      recovered += 1;
+    }
+  }
+  return recovered;
+}

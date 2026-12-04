@@ -1,0 +1,703 @@
+import * as db from './db.js';
+import { HookSwitch } from './hook.js';
+import {
+  media, unlockAudio, beep, wait, openStream, closeStream, streamIsLive,
+  refreshMics, micLevel, startRecording, HANDSET_LABEL,
+} from './media.js';
+
+const $ = (id) => document.getElementById(id);
+const setText = (id, text) => { $(id).textContent = text; };
+
+const DEFAULTS = {
+  names: '',
+  date: '',
+  questions: [
+    'อยากบอกอะไรบ่าวสาวในวันนี้',
+    'เจอบ่าวสาวครั้งแรกเมื่อไหร่ จำอะไรได้บ้าง',
+    'ขอเคล็ดลับชีวิตคู่ 1 ข้อ',
+    'เล่าเรื่องตลกของบ่าวหรือสาวให้ฟังหน่อย',
+    'อีก 10 ปีข้างหน้า อยากเห็นคู่นี้เป็นแบบไหน',
+  ].join('\n'),
+  maxSeconds: 60,
+  touch: true,
+  pin: '',
+  micLabel: '',
+  hook: null,
+};
+
+const LOW_SPACE = 1.5e9;
+const BATCH_CLIPS = 10;
+const BATCH_BYTES = 400e6;
+// Safari บน iPad แนะนำตัวเองเป็น Macintosh จึงต้องดูจอสัมผัสประกอบ
+const IS_IPAD = /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+
+let settings = { ...DEFAULTS };
+let state = 'staff';
+let session = 0;          // เพิ่มทุกครั้งที่เริ่มหรือยกเลิก เพื่อให้ขั้นตอนเก่าหยุดเอง
+let recording = null;
+let liftedWhileSaving = false;
+let questionIndex = 0;
+let greetingUrl = null;
+let photoUrl = null;
+let thanksTimer = 0;
+let wakeLock = null;
+
+const hook = new HookSwitch({ onLift: handleLift, onHang: handleHang });
+
+function setState(next) {
+  state = next;
+  document.body.dataset.state = next;
+}
+
+/* ================= ขั้นตอนของแขก ================= */
+
+function handleLift() {
+  renderHook();
+  if (state === 'thanks') goIdle(); // คนถัดไปยกหูต่อทันที
+  if (state === 'idle') runSession();
+  else if (state === 'saving') liftedWhileSaving = true;
+}
+
+function handleHang() {
+  renderHook();
+  if (state === 'greeting' || state === 'countdown') goIdle();
+  else if (state === 'recording') finishRecording();
+  else if (state === 'thanks') goIdle();
+}
+
+function goIdle() {
+  session += 1;
+  clearTimeout(thanksTimer);
+  $('greetingVideo').pause();
+  setState('idle');
+  updateIdleWarning();
+  if (!streamIsLive()) restoreStream();
+}
+
+async function runSession() {
+  const run = ++session;
+  const active = () => run === session;
+
+  if (!streamIsLive()) {
+    await restoreStream();
+    if (!active() || !streamIsLive()) return;
+  }
+
+  const questions = settings.questions.split('\n').map((q) => q.trim()).filter(Boolean);
+  const question = questions.length ? questions[questionIndex++ % questions.length] : '';
+  document.querySelectorAll('.question').forEach((el) => { el.textContent = question; });
+
+  if (greetingUrl) {
+    setState('greeting');
+    await playGreeting(active);
+    if (!active()) return;
+  }
+
+  setText('count', '3');
+  setState('countdown');
+  for (const n of [3, 2, 1]) {
+    setText('count', n);
+    await wait(1000);
+    if (!active()) return;
+  }
+  await beep();
+  if (!active()) return;
+
+  await record(question, active);
+}
+
+async function playGreeting(active) {
+  const video = $('greetingVideo');
+  video.currentTime = 0;
+  try {
+    await video.play();
+  } catch {
+    return; // เล่นไม่ได้ก็ข้ามไปอัดเลย แขกไม่ต้องติดอยู่หน้านี้
+  }
+  let last = -1;
+  let stuck = 0;
+  while (active() && !video.ended && !video.error && stuck < 12) {
+    await wait(250);
+    stuck = video.currentTime === last ? stuck + 1 : 0;
+    last = video.currentTime;
+  }
+  video.pause();
+}
+
+async function record(question, active) {
+  let current;
+  try {
+    current = await startRecording(question, (error) => {
+      if (recording === current) finishRecording(error);
+    });
+  } catch (error) {
+    if (active()) showProblem(error);
+    return;
+  }
+  if (!active()) { // วางหูพอดีตอนกำลังเริ่ม
+    current.stop();
+    return;
+  }
+  recording = current;
+  setState('recording');
+
+  const endsAt = performance.now() + settings.maxSeconds * 1000;
+  while (active() && state === 'recording') {
+    const left = Math.max(0, Math.ceil((endsAt - performance.now()) / 1000));
+    setText('remaining', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+    document.querySelector('.record-bar').classList.toggle('ending', left <= 10);
+    if (left === 0) {
+      finishRecording();
+      return;
+    }
+    await wait(200);
+  }
+}
+
+async function finishRecording(failure) {
+  if (!recording) return;
+  const current = recording;
+  recording = null;
+  const run = ++session;
+  liftedWhileSaving = false;
+  setState('saving');
+  let kept = false;
+  try {
+    kept = await current.stop();
+  } catch (error) {
+    failure ??= error;
+  }
+  if (run !== session) return;
+  if (failure) {
+    showProblem(failure);
+    return;
+  }
+  if (!kept || liftedWhileSaving) {
+    goIdle();
+    if (liftedWhileSaving && hook.lifted) runSession();
+    return;
+  }
+  setText('thanksHint', hook.lifted ? 'วางหูกลับที่เดิมได้เลย' : '');
+  setState('thanks');
+  if (hook.lifted) beep(660, 0.25);
+  // ถ้าหูยังยกอยู่ ให้รอจนวาง ไม่อย่างนั้นจะกลับหน้ารอทั้งที่หูยังไม่เข้าที่
+  thanksTimer = setTimeout(() => { if (state === 'thanks' && !hook.lifted) goIdle(); }, 5000);
+}
+
+function showProblem(error) {
+  session += 1;
+  setText('problemDetail', describe(error));
+  setState('problem');
+}
+
+function describe(error) {
+  if (error?.name === 'QuotaExceededError') return 'พื้นที่ใน iPad เต็ม ให้ส่งออกและลบคลิปเก่าก่อน';
+  if (error?.name === 'NotAllowedError') return 'ยังไม่ได้อนุญาตกล้องหรือไมค์ เปิดได้ที่ การตั้งค่า > แอป > Safari > กล้อง และไมโครโฟน';
+  if (error?.name === 'NotFoundError') return 'ไม่พบกล้องหรือไมค์';
+  return error?.message || String(error);
+}
+
+/* ================= กล้องและไมค์ ================= */
+
+let restoring = null;
+
+function restoreStream() {
+  restoring ??= (async () => {
+    try {
+      await openStream(settings.micLabel);
+      if (!settings.micLabel && HANDSET_LABEL.test(media.micLabel)) {
+        settings.micLabel = media.micLabel; // จำไว้ เพื่อเตือนได้ถ้าสายหลุด
+        saveSettings();
+      }
+      await showStream();
+      watchTracks();
+    } catch (error) {
+      if (state !== 'staff') showProblem(error);
+      else showNotice(describe(error));
+    } finally {
+      restoring = null;
+      renderMics();
+      updateIdleWarning();
+    }
+  })();
+  return restoring;
+}
+
+async function showStream() {
+  for (const id of ['camera', 'checkCamera']) {
+    $(id).srcObject = media.stream;
+    await $(id).play().catch(() => {});
+  }
+  $('openCamera').hidden = true;
+}
+
+function watchTracks() {
+  const stream = media.stream;
+  for (const track of stream.getTracks()) {
+    track.onended = () => {
+      if (media.stream !== stream) return;
+      if (state === 'recording') finishRecording(new Error('กล้องหรือไมค์หลุดระหว่างอัด ส่วนที่อัดไปแล้วยังอยู่'));
+      else if (state === 'idle' || state === 'staff') restoreStream();
+    };
+  }
+}
+
+function micMissing() {
+  return settings.micLabel !== '' && media.stream !== null && media.micLabel !== settings.micLabel;
+}
+
+function updateIdleWarning() {
+  const el = $('idleWarning');
+  el.hidden = !micMissing();
+  el.textContent = 'ทีมงาน: ไมค์หูโทรศัพท์หลุด กรุณาเช็กสาย';
+}
+
+navigator.mediaDevices?.addEventListener('devicechange', async () => {
+  if (!media.stream) return;
+  await refreshMics();
+  const back = media.mics.some((m) => m.label === settings.micLabel);
+  if (micMissing() && back && (state === 'idle' || state === 'staff')) await restoreStream();
+  renderMics();
+  updateIdleWarning();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (state === 'recording') finishRecording();
+    else if (state === 'greeting' || state === 'countdown') goIdle();
+    return;
+  }
+  if (state === 'staff') return;
+  keepAwake();
+  if (state === 'idle' && !streamIsLive()) restoreStream();
+});
+
+async function keepAwake() {
+  if (wakeLock && !wakeLock.released) return;
+  try {
+    wakeLock = await navigator.wakeLock?.request('screen');
+  } catch { /* เครื่องเก่าไม่รองรับ ใช้การปิดล็อกหน้าจออัตโนมัติแทน */ }
+}
+
+/* ================= เปิดและปิดบูธ ================= */
+
+async function openBooth() {
+  document.activeElement?.blur();
+  hideNotice();
+  // ทั้งสองอย่างนี้ต้องเริ่มในจังหวะที่แตะจอ ก่อน await ใดๆ
+  const audioReady = unlockAudio();
+  if (greetingUrl) unlockGreeting();
+  await audioReady;
+  if (!streamIsLive()) await restoreStream();
+  if (!streamIsLive()) return;
+  navigator.storage?.persist?.();
+  keepAwake();
+  applySettings();
+  hook.reset();
+  goIdle();
+}
+
+function unlockGreeting() {
+  const video = $('greetingVideo');
+  video.muted = true;
+  video.play().then(() => {
+    video.pause();
+    video.currentTime = 0;
+  }).catch(() => {}).finally(() => { video.muted = false; });
+}
+
+async function closeBooth() {
+  if (recording) await finishRecording();
+  session += 1;
+  clearTimeout(thanksTimer);
+  $('greetingVideo').pause();
+  setState('staff');
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  showTab('check');
+  refreshClips();
+}
+
+let cornerTimer = 0;
+$('staffCorner').addEventListener('pointerdown', () => {
+  clearTimeout(cornerTimer);
+  cornerTimer = setTimeout(askPin, 3000);
+});
+for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+  $('staffCorner').addEventListener(type, () => clearTimeout(cornerTimer));
+}
+
+function askPin() {
+  if (!settings.pin) {
+    closeBooth();
+    return;
+  }
+  $('pinInput').value = '';
+  $('pinDialog').returnValue = '';
+  $('pinDialog').showModal();
+}
+$('pinDialog').addEventListener('close', () => {
+  if ($('pinDialog').returnValue === 'ok' && $('pinInput').value === settings.pin) closeBooth();
+});
+// Enter ในช่องรหัสให้เท่ากับปุ่มเข้าเมนู
+$('pinInput').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  $('pinDialog').close('ok');
+});
+
+$('openBooth').addEventListener('click', openBooth);
+$('touchStart').addEventListener('click', () => { if (state === 'idle') runSession(); });
+$('touchStop').addEventListener('click', () => { if (state === 'recording') finishRecording(); });
+$('problemRetry').addEventListener('click', openBooth);
+document.querySelector('.thanks').addEventListener('click', () => {
+  if (state !== 'thanks') return;
+  hook.reset(); // ทางออกเมื่อสวิตช์ค้าง
+  goIdle();
+});
+
+/* ================= หน้าทีมงาน: เช็กระบบ ================= */
+
+function showTab(name) {
+  for (const button of document.querySelectorAll('[data-tab]')) {
+    const on = button.dataset.tab === name;
+    button.setAttribute('aria-pressed', on);
+    $(`tab-${button.dataset.tab}`).hidden = !on;
+  }
+  if (name === 'clips') refreshClips();
+  if (name === 'check') refreshStorage();
+}
+document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+function showNotice(text) {
+  setText('notice', text);
+  $('notice').hidden = false;
+}
+function hideNotice() { $('notice').hidden = true; }
+
+$('openCamera').addEventListener('click', async () => {
+  hideNotice();
+  unlockAudio();
+  await restoreStream();
+});
+
+function renderMics() {
+  const select = $('micSelect');
+  if (!media.mics.length) return;
+  select.disabled = false;
+  select.replaceChildren(...media.mics.map((m) => new Option(m.label, m.label, false, m.label === media.micLabel)));
+}
+$('micSelect').addEventListener('change', async () => {
+  settings.micLabel = $('micSelect').value;
+  saveSettings();
+  await restoreStream();
+});
+
+$('testSound').addEventListener('click', async () => {
+  await unlockAudio();
+  beep();
+});
+
+setInterval(() => {
+  if (state === 'staff' && media.stream) $('meter').style.transform = `scaleX(${micLevel()})`;
+}, 80);
+
+function renderHook() {
+  if (hook.learning) return;
+  setText('hookStatus', !settings.hook
+    ? 'ยังไม่ได้ตั้ง ระหว่างนี้ใช้ปุ่มแตะบนจอได้'
+    : hook.lifted ? 'ตอนนี้: ยกหูอยู่' : 'ตอนนี้: วางหูอยู่ ลองยกดูว่าข้อความเปลี่ยน');
+}
+
+$('learnHook').addEventListener('click', async () => {
+  const button = $('learnHook');
+  button.blur();
+  if (hook.learning) {
+    hook.cancelLearn();
+    button.textContent = 'ตั้งสวิตช์';
+    renderHook();
+    return;
+  }
+  setText('hookStatus', 'วางหูให้เข้าที่ แล้วยกขึ้น 1 ครั้ง');
+  button.textContent = 'ยกเลิก';
+  settings.hook = await hook.learn();
+  saveSettings();
+  button.textContent = 'ตั้งสวิตช์';
+  renderHook();
+});
+
+const gb = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
+
+async function refreshStorage() {
+  const estimate = await navigator.storage?.estimate?.().catch(() => null);
+  if (!estimate?.quota) {
+    setText('storageStatus', 'เช็กในแอปไม่ได้ ดูที่ การตั้งค่า > ทั่วไป > พื้นที่จัดเก็บข้อมูล');
+    return;
+  }
+  const free = estimate.quota - estimate.usage;
+  const minutes = Math.floor(free / (5.13e6 / 8) / 60);
+  setText('storageStatus', `แอปใช้ได้อีกประมาณ ${gb(free)} อัดได้ราว ${minutes.toLocaleString('th-TH')} นาที`
+    + (free < LOW_SPACE ? ' พื้นที่เหลือน้อย ควรลบไฟล์อื่นก่อน' : ''));
+}
+
+/* ================= หน้าทีมงาน: ตั้งค่า ================= */
+
+const form = $('settingsForm');
+
+function saveSettings() {
+  db.setValue('settings', settings).catch((error) => showNotice(`บันทึกการตั้งค่าไม่ได้: ${describe(error)}`));
+}
+
+function applySettings() {
+  setText('names', settings.names || 'ยินดีต้อนรับ');
+  setText('date', settings.date);
+  document.body.classList.toggle('no-touch', !settings.touch);
+  hook.config = settings.hook;
+}
+
+function fillForm() {
+  for (const name of ['names', 'date', 'questions', 'maxSeconds', 'pin']) form.elements[name].value = settings[name];
+  form.elements.touch.checked = settings.touch;
+}
+
+form.addEventListener('submit', (e) => e.preventDefault());
+form.addEventListener('input', (e) => {
+  const { name, type, value, checked } = e.target;
+  if (!name) return;
+  settings[name] = type === 'checkbox' ? checked : name === 'maxSeconds' ? Number(value) : name === 'pin' ? value.replace(/\D/g, '') : value;
+  saveSettings();
+  applySettings();
+});
+
+async function loadAsset(key) {
+  const asset = await db.getValue(key);
+  return asset ? { url: URL.createObjectURL(new Blob([asset.data], { type: asset.type })), name: asset.name } : null;
+}
+
+async function refreshPhoto() {
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  const asset = await loadAsset('photo');
+  photoUrl = asset?.url ?? null;
+  $('couplePhoto').hidden = !photoUrl;
+  if (photoUrl) $('couplePhoto').src = photoUrl;
+  $('photoClear').hidden = !photoUrl;
+  setText('photoStatus', asset ? `ใช้อยู่: ${asset.name}` : 'ยังไม่ได้เลือก หน้ารอจะมีแค่ชื่อกับรูปโทรศัพท์');
+}
+
+async function refreshGreeting() {
+  if (greetingUrl) URL.revokeObjectURL(greetingUrl);
+  const asset = await loadAsset('greeting');
+  greetingUrl = asset?.url ?? null;
+  const video = $('greetingVideo');
+  if (greetingUrl) video.src = greetingUrl; else video.removeAttribute('src');
+  video.load();
+  $('greetingClear').hidden = !greetingUrl;
+  setText('greetingStatus', asset ? `ใช้อยู่: ${asset.name}` : 'ยังไม่ได้เลือก ยกหูแล้วจะนับ 3-2-1 เลย แนะนำยาว 10–15 วินาที');
+}
+$('greetingVideo').addEventListener('error', () => {
+  if (greetingUrl) setText('greetingStatus', 'เปิดวิดีโอนี้ไม่ได้ ลองไฟล์ที่ถ่ายจาก iPhone หรือ .mp4');
+});
+
+function bindAsset(inputId, clearId, key, refresh) {
+  $(inputId).addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      await db.setValue(key, { name: file.name, type: file.type, data: await file.arrayBuffer() });
+      hideNotice();
+    } catch (error) {
+      showNotice(`เก็บไฟล์ไม่ได้: ${describe(error)}`);
+    }
+    await refresh();
+  });
+  $(clearId).addEventListener('click', async () => {
+    await db.deleteValue(key);
+    await refresh();
+  });
+}
+bindAsset('photoFile', 'photoClear', 'photo', refreshPhoto);
+bindAsset('greetingFile', 'greetingClear', 'greeting', refreshGreeting);
+
+/* ================= หน้าทีมงาน: คลิป ================= */
+
+let clips = [];
+let batch = null; // ไฟล์ที่เตรียมไว้แล้ว รอแตะเพื่อบันทึก
+
+const two = (n) => String(n).padStart(2, '0');
+
+function fileName(clip) {
+  const d = new Date(clip.createdAt);
+  const ext = clip.type.includes('webm') ? 'webm' : 'mp4';
+  return `guestbook-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}-${String(clip.id).padStart(3, '0')}.${ext}`;
+}
+
+async function refreshClips() {
+  clips = (await db.listClips()).filter((c) => c.status !== 'recording');
+  setText('clipCount', clips.length || '');
+  $('noClips').hidden = clips.length > 0;
+  document.querySelector('.export').hidden = clips.length === 0;
+  $('clipList').replaceChildren(...clips.toReversed().map(clipRow));
+  renderExport();
+}
+
+function clipRow(clip) {
+  const li = document.createElement('li');
+  const info = document.createElement('div');
+  info.className = 'info';
+  const title = document.createElement('span');
+  const time = new Date(clip.createdAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
+  title.textContent = `#${clip.id} ${time}`;
+  const detail = document.createElement('small');
+  detail.textContent = [
+    clip.status === 'recovered' ? 'กู้คืนจากการหยุดกลางคัน' : `${clip.seconds} วินาที`,
+    `${(clip.size / 1e6).toFixed(1)} MB`,
+    clip.exported ? 'ส่งออกแล้ว' : 'ยังไม่ส่งออก',
+    clip.question,
+  ].filter(Boolean).join(' · ');
+  info.append(title, detail);
+
+  const play = document.createElement('button');
+  play.type = 'button';
+  play.textContent = 'เล่น';
+  play.addEventListener('click', () => playClip(clip));
+
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'danger';
+  remove.textContent = 'ลบ';
+  confirmTwice(remove, () => 'แตะอีกครั้งเพื่อลบถาวร', async () => {
+    await db.deleteClip(clip.id);
+    batch = null;
+    await refreshClips();
+  });
+
+  li.append(info, play, remove);
+  return li;
+}
+
+function confirmTwice(button, warning, action) {
+  const label = button.textContent;
+  let timer = 0;
+  const disarm = () => {
+    clearTimeout(timer);
+    button.classList.remove('armed');
+    button.textContent = label;
+  };
+  button.addEventListener('click', async () => {
+    if (!button.classList.contains('armed')) {
+      button.classList.add('armed');
+      button.textContent = warning();
+      timer = setTimeout(disarm, 4000);
+      return;
+    }
+    disarm();
+    await action();
+  });
+}
+
+async function playClip(clip) {
+  const player = $('player');
+  const url = URL.createObjectURL(await db.readClip(clip));
+  player.src = url;
+  $('playDialog').showModal();
+  player.play().catch(() => {});
+  $('playDialog').addEventListener('close', () => {
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    URL.revokeObjectURL(url);
+  }, { once: true });
+}
+$('closePlayer').addEventListener('click', () => $('playDialog').close());
+
+function renderExport() {
+  const pending = clips.filter((c) => !c.exported);
+  const done = clips.length - pending.length;
+  setText('exportStatus', `ทั้งหมด ${clips.length} คลิป ส่งออกแล้ว ${done} เหลือ ${pending.length}`);
+  const button = $('exportNext');
+  button.disabled = pending.length === 0;
+  button.textContent = batch
+    ? `แตะเพื่อบันทึก ${batch.files.length} คลิป`
+    : pending.length ? 'เตรียมคลิปชุดถัดไป' : 'ส่งออกครบแล้ว';
+  $('deleteExported').disabled = done === 0;
+}
+
+// iPadOS ยอมเปิดหน้าแชร์เฉพาะทันทีที่แตะจอ จึงแยกการเตรียมไฟล์กับการบันทึกเป็น 2 แตะ
+$('exportNext').addEventListener('click', async () => {
+  hideNotice();
+  try {
+    if (batch) await saveBatch(); else await prepareBatch();
+  } catch (error) {
+    if (error?.name !== 'AbortError') showNotice(`ส่งออกไม่สำเร็จ: ${describe(error)}`);
+  }
+  renderExport();
+});
+
+async function prepareBatch() {
+  $('exportNext').disabled = true;
+  $('exportNext').textContent = 'กำลังเตรียม';
+  const picked = [];
+  const files = [];
+  let bytes = 0;
+  for (const clip of clips.filter((c) => !c.exported)) {
+    if (picked.length && (picked.length >= BATCH_CLIPS || bytes + clip.size > BATCH_BYTES)) break;
+    files.push(new File([await db.readClip(clip)], fileName(clip), { type: clip.type }));
+    picked.push(clip.id);
+    bytes += clip.size;
+  }
+  batch = { ids: picked, files };
+}
+
+async function saveBatch() {
+  const { ids, files } = batch;
+  if (IS_IPAD && navigator.canShare?.({ files })) {
+    await navigator.share({ files });
+  } else {
+    for (const file of files) {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      link.download = file.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      await wait(400);
+    }
+  }
+  batch = null;
+  for (const id of ids) await db.updateClip(id, { exported: true });
+  await refreshClips();
+}
+
+confirmTwice(
+  $('deleteExported'),
+  () => `เช็กไฟล์แล้วใช่ไหม แตะอีกครั้งเพื่อลบ ${clips.filter((c) => c.exported).length} คลิปถาวร`,
+  async () => {
+    for (const clip of clips.filter((c) => c.exported)) await db.deleteClip(clip.id);
+    await refreshClips();
+  },
+);
+
+/* ================= เริ่มทำงาน ================= */
+
+async function start() {
+  try {
+    settings = { ...DEFAULTS, ...(await db.getValue('settings')) };
+    const recovered = await db.recoverClips();
+    if (recovered) showNotice(`กู้คืนคลิปที่หยุดกลางคันได้ ${recovered} คลิป ดูได้ที่แท็บคลิป`);
+  } catch (error) {
+    showNotice(`เปิดที่เก็บข้อมูลไม่ได้: ${describe(error)} อย่าใช้โหมดส่วนตัว`);
+  }
+  fillForm();
+  applySettings();
+  renderHook();
+  await Promise.all([refreshPhoto(), refreshGreeting(), refreshClips(), refreshStorage()]);
+}
+start();
+
+window.addEventListener('pagehide', closeStream);
+
+// บน localhost ไม่เปิดแคช เพื่อให้แก้โค้ดแล้วเห็นผลทันที (เติม ?sw เพื่อลองออฟไลน์)
+const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
+if ('serviceWorker' in navigator && (!isLocal || location.search.includes('sw'))) {
+  navigator.serviceWorker.register('sw.js');
+}

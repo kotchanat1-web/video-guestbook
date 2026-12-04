@@ -237,7 +237,9 @@ nav button[aria-pressed="true"] { border-color: var(--red); font-weight: 700; }
 .button:focus-within { outline: 3px solid var(--pink); outline-offset: 3px; }
 
 .export { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
-.export p { flex: 1 1 320px; }
+.export .summary { flex: 1 1 320px; }
+#cloudForm { display: grid; gap: 12px; width: 100%; justify-items: start; }
+#cloudForm label { display: grid; gap: 6px; width: 100%; }
 #clipList { list-style: none; padding: 0; }
 #clipList li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--green-soft); }
 #clipList .info { flex: 1 1 260px; min-width: 0; }

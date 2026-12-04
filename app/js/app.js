@@ -1,5 +1,6 @@
 import * as db from './db.js';
 import { HookSwitch } from './hook.js';
+import { cloud, setupCloud, connectCloud, testCloud, syncNow } from './cloud.js';
 import {
   media, unlockAudio, beep, wait, openStream, closeStream, streamIsLive,
   refreshMics, micLevel, startRecording, isExternalMic, IS_IPAD, bytesPerMinute,
@@ -71,6 +72,7 @@ const DEFAULTS = {
   pin: '',
   micLabel: '',
   hook: null,
+  cloud: null, // { url, key } ของสคริปต์ Google Drive
 };
 
 const LOW_SPACE = 1.5e9;
@@ -213,6 +215,7 @@ async function finishRecording(failure) {
   } catch (error) {
     failure ??= error;
   }
+  syncNow();
   if (run !== session) return;
   if (failure) {
     showProblem(failure);
@@ -489,6 +492,54 @@ async function refreshStorage() {
     + (free < LOW_SPACE ? ' พื้นที่เหลือน้อย ควรลบไฟล์อื่นก่อน' : ''));
 }
 
+/* ================= หน้าทีมงาน: สำรองขึ้น Google Drive ================= */
+
+let cloudRender = 0;
+
+async function renderCloud() {
+  const turn = ++cloudRender;
+  const all = (await db.listClips()).filter((c) => c.status !== 'recording');
+  if (turn !== cloudRender) return;
+  const done = all.filter((c) => c.uploaded).length;
+  const count = `อยู่ใน Drive แล้ว ${done} จาก ${all.length} คลิป`;
+  const text = !settings.cloud ? 'ยังไม่ได้เชื่อมต่อ คลิปมีอยู่ใน iPad เครื่องเดียว'
+    : cloud.state === 'sending' ? `${count} กำลังส่ง ${Math.round(cloud.progress * 100)}%`
+      : cloud.state === 'waiting' ? `${count} จะลองใหม่เอง: ${cloud.error}`
+        : count;
+  document.querySelectorAll('[data-cloud-status]').forEach((el) => { el.textContent = text; });
+  $('cloudForm').hidden = Boolean(settings.cloud);
+  $('cloudOff').hidden = !settings.cloud;
+}
+
+$('cloudForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  hideNotice();
+  const button = e.submitter ?? $('cloudForm').querySelector('button');
+  const url = $('cloudUrl').value.trim();
+  const key = $('cloudKey').value.trim();
+  button.disabled = true;
+  button.textContent = 'กำลังเชื่อมต่อ';
+  try {
+    const { free } = await testCloud(url, key);
+    settings.cloud = { url, key };
+    saveSettings();
+    connectCloud(settings.cloud);
+    if (free !== null && free < 5e9) showNotice(`เชื่อมต่อแล้ว แต่ Google Drive เหลือแค่ ${gb(free)} อาจไม่พอ`);
+  } catch (error) {
+    showNotice(`เชื่อมต่อไม่ได้: ${describe(error)}`);
+  }
+  button.disabled = false;
+  button.textContent = 'เชื่อมต่อ';
+  renderCloud();
+});
+
+confirmTwice($('cloudOff'), () => 'แตะอีกครั้งเพื่อหยุดสำรอง', () => {
+  settings.cloud = null;
+  saveSettings();
+  connectCloud(null);
+  renderCloud();
+});
+
 /* ================= หน้าทีมงาน: ตั้งค่า ================= */
 
 const form = $('settingsForm');
@@ -596,6 +647,7 @@ async function refreshClips() {
   document.querySelector('.export').hidden = clips.length === 0;
   $('clipList').replaceChildren(...clips.toReversed().map(clipRow));
   renderExport();
+  renderCloud();
 }
 
 function clipRow(clip) {
@@ -610,6 +662,7 @@ function clipRow(clip) {
     clip.status === 'recovered' ? 'กู้คืนจากการหยุดกลางคัน' : `${clip.seconds} วินาที`,
     `${(clip.size / 1e6).toFixed(1)} MB`,
     clip.exported ? 'ส่งออกแล้ว' : 'ยังไม่ส่งออก',
+    clip.uploaded ? 'อยู่ใน Drive แล้ว' : '',
     clip.question,
   ].filter(Boolean).join(' · ');
   info.append(title, detail);
@@ -748,6 +801,17 @@ async function start() {
   applySettings();
   renderHook();
   await Promise.all([refreshPhoto(), refreshGreeting(), refreshClips(), refreshStorage()]);
+  let lastState = '';
+  setupCloud({
+    nameOf: fileName,
+    onChange: async () => {
+      renderCloud();
+      // ป้าย "อยู่ใน Drive แล้ว" ในรายการ เปลี่ยนเฉพาะเมื่อส่งครบคิว ไม่รบกวนปุ่มที่กำลังแตะ
+      if (cloud.state === 'done' && state === 'staff' && lastState !== 'done') await refreshClips();
+      lastState = cloud.state;
+    },
+  });
+  connectCloud(settings.cloud);
 }
 start();
 

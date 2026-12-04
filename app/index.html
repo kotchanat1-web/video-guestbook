@@ -121,6 +121,16 @@
           <h2>พื้นที่เก็บคลิป</h2>
           <p id="storageStatus" class="status">กำลังเช็ก</p>
         </div>
+        <div class="row">
+          <h2>สำรองขึ้น Google Drive</h2>
+          <p class="status" data-cloud-status></p>
+          <form id="cloudForm" autocomplete="off">
+            <label>ลิงก์ Web app <input id="cloudUrl" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…/exec"></label>
+            <label>รหัสเชื่อมต่อ <input id="cloudKey" inputmode="text" autocapitalize="off" spellcheck="false"></label>
+            <button type="submit">เชื่อมต่อ</button>
+          </form>
+          <button id="cloudOff" type="button">เลิกเชื่อมต่อ</button>
+        </div>
       </div>
     </section>
 
@@ -177,7 +187,7 @@
 
     <section class="tab" id="tab-clips" hidden>
       <div class="export">
-        <p id="exportStatus"></p>
+        <div class="summary"><p id="exportStatus"></p><p data-cloud-status></p></div>
         <button id="exportNext" class="primary" type="button"></button>
         <button id="deleteExported" class="danger" type="button">ลบคลิปที่ส่งออกแล้ว</button>
       </div>

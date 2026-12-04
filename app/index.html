@@ -33,21 +33,28 @@
           <path class="base" d="M78 70h84l34 56c5 9 0 18-10 18H54c-10 0-15-9-10-18z"/>
           <circle class="dial" cx="120" cy="108" r="22"/>
         </svg>
-        <h1>ยกหูเพื่อฝากคำอวยพร</h1>
-        <button id="touchStart" class="guest-button" type="button">หรือแตะตรงนี้เพื่อเริ่ม</button>
+        <svg class="mic" viewBox="0 0 120 190" aria-hidden="true">
+          <rect class="head" x="22" y="4" width="76" height="104" rx="38"/>
+          <path class="grille" d="M60 14v84M41 22v68M79 22v68M24 46h72M24 68h72"/>
+          <path class="stand" d="M8 62v10a52 52 0 0 0 104 0V62M60 124v54M28 180h64"/>
+        </svg>
+        <h1 data-word="invite"></h1>
+        <button id="touchStart" class="guest-button" type="button" data-word="start"></button>
         <p id="idleWarning" class="idle-warning" hidden></p>
       </div>
     </section>
 
     <section class="screen greeting">
       <video id="greetingVideo" class="fill contain" playsinline></video>
-      <p class="caption">ฟังจากหูโทรศัพท์ได้เลย</p>
+      <button class="guest-button cancel" type="button">ยกเลิก</button>
+      <p class="caption" data-word="listen"></p>
     </section>
 
     <section class="screen countdown">
       <p class="question"></p>
       <p id="count" class="count">3</p>
-      <p class="caption">มองกล้องแล้วเตรียมพูด</p>
+      <button class="guest-button cancel" type="button">ยกเลิก</button>
+      <p class="caption" data-word="ready"></p>
     </section>
 
     <section class="screen recording">
@@ -58,7 +65,7 @@
         <span id="remaining" class="remaining"></span>
       </div>
       <button id="touchStop" class="guest-button" type="button">แตะเพื่อจบ</button>
-      <p class="caption hang-hint">พูดจบแล้ววางหูได้เลย</p>
+      <p class="caption hang-hint" data-word="finish"></p>
     </section>
 
     <section class="screen saving"><h1>กำลังบันทึก</h1></section>
@@ -99,14 +106,14 @@
       </div>
       <div class="checks">
         <div class="row">
-          <h2>ไมค์หูโทรศัพท์</h2>
+          <h2 data-word="micTitle"></h2>
           <select id="micSelect" aria-label="เลือกไมค์" disabled><option>เปิดกล้องและไมค์ก่อน</option></select>
           <div class="meter"><span id="meter"></span></div>
-          <p>พูดใส่หูแล้วแถบต้องขยับ ถ้าขยับตอนพูดใส่ iPad แทน ให้เลือกไมค์ใหม่</p>
+          <p data-word="micHelp"></p>
           <button id="testSound" type="button">ลองเสียงตี๊ด</button>
         </div>
-        <div class="row">
-          <h2>สวิตช์ยกหู</h2>
+        <div class="row" id="hookRow">
+          <h2 data-word="hookTitle"></h2>
           <p id="hookStatus" class="status"></p>
           <button id="learnHook" type="button">ตั้งสวิตช์</button>
         </div>
@@ -120,6 +127,13 @@
     <section class="tab" id="tab-settings" hidden>
       <form id="settingsForm" autocomplete="off">
         <div class="column">
+          <label>แขกใช้อะไรพูด
+            <select name="device">
+              <option value="touch">แตะจอ ใช้ไมค์ใน iPad</option>
+              <option value="mic">แตะจอ ใช้ไมค์ต่อเพิ่ม</option>
+              <option value="phone">หูโทรศัพท์ ยกหูแล้วอัด</option>
+            </select>
+          </label>
           <label>ชื่อบ่าวสาว <input name="names" maxlength="60" placeholder="เช่น แพร &amp; ต้น"></label>
           <label>วันงานหรือข้อความใต้ชื่อ <input name="date" maxlength="60" placeholder="เช่น 14 กุมภาพันธ์ 2570"></label>
           <label>คำถามชวนพูด บรรทัดละ 1 ข้อ <textarea name="questions" rows="6"></textarea></label>
@@ -132,11 +146,18 @@
             <small id="photoStatus"></small>
           </div>
           <div class="file">
-            <span>วิดีโอทักทาย เล่นตอนยกหู</span>
+            <span>วิดีโอทักทาย เล่นก่อนอัด</span>
             <label class="button">เลือกวิดีโอ<input id="greetingFile" type="file" accept="video/*"></label>
             <button type="button" id="greetingClear">เอาออก</button>
             <small id="greetingStatus"></small>
+            <small data-word="greetingTip"></small>
           </div>
+          <label>คุณภาพวิดีโอ
+            <select name="quality">
+              <option value="high">คมชัด 1080p ราว 39 MB ต่อนาที</option>
+              <option value="small">ประหยัดพื้นที่ 720p ราว 20 MB ต่อนาที</option>
+            </select>
+          </label>
           <label>อัดได้นานสุด
             <select name="maxSeconds">
               <option value="30">30 วินาที</option>
@@ -160,7 +181,7 @@
         <button id="exportNext" class="primary" type="button"></button>
         <button id="deleteExported" class="danger" type="button">ลบคลิปที่ส่งออกแล้ว</button>
       </div>
-      <p class="empty" id="noClips">ยังไม่มีคลิป กดเปิดบูธแล้วลองยกหูอัดดูได้เลย</p>
+      <p class="empty" id="noClips">ยังไม่มีคลิป กดเปิดบูธแล้วลองอัดดูได้เลย</p>
       <ul id="clipList"></ul>
     </section>
   </div>

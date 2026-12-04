@@ -83,6 +83,14 @@ button { touch-action: manipulation; cursor: pointer; }
 .phone { width: min(38vmin, 70%); margin: 5vmin 0 3vmin; overflow: visible; }
 .phone .handset path, .phone .base { fill: var(--red); }
 .phone .dial { fill: var(--green); }
+.mic { height: min(34vmin, 40%); margin: 4vmin 0 2vmin; }
+.mic .head { fill: var(--red); }
+.mic .grille { fill: none; stroke: var(--green); stroke-width: 4; }
+.mic .stand { fill: none; stroke: var(--pink); stroke-width: 8; stroke-linecap: round; }
+[data-device="phone"] .mic, body:not([data-device="phone"]) .phone { display: none; }
+body:not([data-device="phone"]) #touchStart { background: var(--pink); color: var(--green-deep); font-weight: 700; font-size: clamp(1.4rem, 4vmin, 2.6rem); }
+body:not([data-device="phone"]) #touchStart:active { background: var(--white); }
+body:not([data-device="phone"]) #touchStop { background: var(--pink); color: var(--green-deep); font-weight: 700; font-size: clamp(1.3rem, 3.4vmin, 2.2rem); }
 .handset { transform-origin: 50% 40%; animation: lift 4s ease-in-out infinite; }
 @keyframes lift {
   0%, 55%, 100% { transform: none; }
@@ -101,6 +109,8 @@ button { touch-action: manipulation; cursor: pointer; }
   font-size: clamp(1.05rem, 2.6vmin, 1.6rem);
 }
 .guest-button:active { background: var(--pink); color: var(--green); }
+.cancel { position: absolute; margin: 0; left: max(4vmin, env(safe-area-inset-left)); bottom: max(4vmin, env(safe-area-inset-bottom)); }
+[data-device="phone"] .cancel { display: none; }
 .no-touch #touchStart, .no-touch #touchStop { display: none; }
 .idle-warning { margin-top: 2vmin; padding: 0.3em 1em; background: var(--red-dark); color: var(--white); border-radius: 8px; }
 

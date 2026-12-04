@@ -1,14 +1,26 @@
 // กล้อง ไมค์ เสียงตี๊ด และการอัดลงเครื่อง
 import { createClip, updateClip, addChunk, deleteClip, EMPTY_CLIP } from './db.js';
 
-export const HANDSET_LABEL = /usb|headset|handset|external|หูฟัง|ชุดหูฟัง/i;
+// Safari บน iPad แนะนำตัวเองเป็น Macintosh จึงต้องดูจอสัมผัสประกอบ
+export const IS_IPAD = /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+
+// บน iPad ไมค์ในตัวมีคำว่า iPad ในชื่อ ที่เหลือคือไมค์ที่ต่อเพิ่ม ไม่ว่าจะยี่ห้ออะไร
+export const isExternalMic = (label) => /usb|headset|handset|external|หูฟัง/i.test(label)
+  || (IS_IPAD && label !== '' && !/ipad|iphone/i.test(label));
 const MIN_SECONDS = 2;
 
 let audio;
 let meterSource;
 let analyser;
 
-export const media = { stream: null, micLabel: '', mics: [] };
+const AUDIO_BITS = 128_000;
+export const QUALITY = {
+  high: { width: 1920, height: 1080, videoBits: 5_000_000 },
+  small: { width: 1280, height: 720, videoBits: 2_500_000 },
+};
+export const bytesPerMinute = () => (QUALITY[media.quality].videoBits + AUDIO_BITS) * 60 / 8;
+
+export const media = { quality: 'high', stream: null, micLabel: '', mics: [] };
 
 // เรียกจากการแตะจอ เพื่อให้ iPadOS ยอมเล่นเสียงเองหลังจากนั้น
 export function unlockAudio() {
@@ -46,8 +58,9 @@ export function closeStream() {
 }
 
 async function request(micId) {
+  const { width, height } = QUALITY[media.quality];
   return navigator.mediaDevices.getUserMedia({
-    video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+    video: { facingMode: 'user', width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: 30 } },
     audio: {
       ...(micId ? { deviceId: { exact: micId } } : {}),
       echoCancellation: false,
@@ -66,7 +79,7 @@ export async function openStream(preferredLabel) {
   media.stream = await request();
   await refreshMics();
   const wanted = media.mics.find((m) => m.label === preferredLabel)
-    ?? media.mics.find((m) => HANDSET_LABEL.test(m.label));
+    ?? media.mics.find((m) => isExternalMic(m.label));
   const current = media.stream.getAudioTracks()[0].label;
   if (wanted && wanted.label !== current) {
     closeStream();
@@ -109,8 +122,8 @@ function pickType() {
 export async function startRecording(question, onFailure) {
   const recorder = new MediaRecorder(media.stream, {
     mimeType: pickType(),
-    videoBitsPerSecond: 5_000_000,
-    audioBitsPerSecond: 128_000,
+    videoBitsPerSecond: QUALITY[media.quality].videoBits,
+    audioBitsPerSecond: AUDIO_BITS,
     // ไฟล์ mp4 ถูกส่งออกมาทีละช่วง keyframe ถ้าไม่กำหนด อาจค้างในหน่วยความจำเกิน 10 วินาที
     videoKeyFrameIntervalDuration: 2000,
   });

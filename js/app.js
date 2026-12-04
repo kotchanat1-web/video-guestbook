@@ -2,13 +2,60 @@ import * as db from './db.js';
 import { HookSwitch } from './hook.js';
 import {
   media, unlockAudio, beep, wait, openStream, closeStream, streamIsLive,
-  refreshMics, micLevel, startRecording, HANDSET_LABEL,
+  refreshMics, micLevel, startRecording, isExternalMic, IS_IPAD, bytesPerMinute,
 } from './media.js';
 
 const $ = (id) => document.getElementById(id);
 const setText = (id, text) => { $(id).textContent = text; };
 
+// ข้อความที่ต่างกันตามอุปกรณ์ ใช้กับ data-word ใน index.html
+const WORDS = {
+  phone: {
+    invite: 'ยกหูเพื่อฝากคำอวยพร',
+    start: 'หรือแตะตรงนี้เพื่อเริ่ม',
+    listen: 'ฟังจากหูโทรศัพท์ได้เลย',
+    ready: 'มองกล้องแล้วเตรียมพูด',
+    finish: 'พูดจบแล้ววางหูได้เลย',
+    putBack: 'วางหูกลับที่เดิมได้เลย',
+    micTitle: 'ไมค์หูโทรศัพท์',
+    micHelp: 'พูดใส่หูแล้วแถบต้องขยับ ถ้าขยับตอนพูดใส่ iPad แทน ให้เลือกไมค์ใหม่',
+    micLost: 'ทีมงาน: ไมค์หูโทรศัพท์หลุด กรุณาเช็กสาย',
+    hookTitle: 'สวิตช์ยกหู',
+    hookNone: 'ยังไม่ได้ตั้ง ระหว่างนี้ใช้ปุ่มแตะบนจอได้',
+    hookLearn: 'วางหูให้เข้าที่ แล้วยกขึ้น 1 ครั้ง',
+    hookUp: 'ตอนนี้: ยกหูอยู่',
+    hookDown: 'ตอนนี้: วางหูอยู่ ลองยกดูว่าข้อความเปลี่ยน',
+    greetingTip: 'เสียงจะออกที่หูโทรศัพท์',
+  },
+  mic: {
+    invite: 'ฝากคำอวยพรให้บ่าวสาว',
+    start: 'แตะเพื่อเริ่ม',
+    listen: 'บ่าวสาวมีอะไรจะบอก',
+    ready: 'หยิบไมค์ มองกล้อง แล้วเตรียมพูด',
+    finish: 'ถือไมค์ใกล้ปาก พูดจบแล้วแตะปุ่มด้านบน',
+    putBack: 'วางไมค์กลับที่เดิมได้เลย',
+    micTitle: 'ไมค์',
+    micHelp: 'พูดใส่ไมค์แล้วแถบต้องขยับ ถ้าขยับตอนพูดใส่ iPad แทน ให้เลือกไมค์ใหม่',
+    micLost: 'ทีมงาน: ไมค์หลุด กรุณาเช็กสาย',
+    hookTitle: 'สวิตช์ที่แท่นวางไมค์ (ไม่มีก็ได้)',
+    hookNone: 'ไม่ได้ใช้ แขกแตะจอเพื่อเริ่มและจบ',
+    hookLearn: 'วางไมค์บนแท่น แล้วยกขึ้น 1 ครั้ง',
+    hookUp: 'ตอนนี้: ยกไมค์อยู่',
+    hookDown: 'ตอนนี้: วางไมค์อยู่ ลองยกดูว่าข้อความเปลี่ยน',
+    greetingTip: 'ควรใส่ซับในวิดีโอ เผื่องานเสียงดังจนไม่ได้ยินลำโพง',
+  },
+};
+WORDS.touch = {
+  ...WORDS.mic,
+  ready: 'มองกล้องแล้วเตรียมพูด',
+  finish: 'พูดดังๆ ใกล้จอ จบแล้วแตะปุ่มด้านบน',
+  putBack: '',
+  micHelp: 'พูดแล้วแถบต้องขยับ ไมค์ใน iPad เก็บเสียงรอบข้างด้วย ควรวางบูธห่างลำโพง',
+};
+const word = (key) => WORDS[settings.device][key];
+
 const DEFAULTS = {
+  device: 'touch',
   names: '',
   date: '',
   questions: [
@@ -19,6 +66,7 @@ const DEFAULTS = {
     'อีก 10 ปีข้างหน้า อยากเห็นคู่นี้เป็นแบบไหน',
   ].join('\n'),
   maxSeconds: 60,
+  quality: 'high',
   touch: true,
   pin: '',
   micLabel: '',
@@ -28,8 +76,6 @@ const DEFAULTS = {
 const LOW_SPACE = 1.5e9;
 const BATCH_CLIPS = 10;
 const BATCH_BYTES = 400e6;
-// Safari บน iPad แนะนำตัวเองเป็น Macintosh จึงต้องดูจอสัมผัสประกอบ
-const IS_IPAD = /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 
 let settings = { ...DEFAULTS };
 let state = 'staff';
@@ -177,7 +223,7 @@ async function finishRecording(failure) {
     if (liftedWhileSaving && hook.lifted) runSession();
     return;
   }
-  setText('thanksHint', hook.lifted ? 'วางหูกลับที่เดิมได้เลย' : '');
+  setText('thanksHint', hook.lifted || settings.device !== 'phone' ? word('putBack') : '');
   setState('thanks');
   if (hook.lifted) beep(660, 0.25);
   // ถ้าหูยังยกอยู่ ให้รอจนวาง ไม่อย่างนั้นจะกลับหน้ารอทั้งที่หูยังไม่เข้าที่
@@ -205,7 +251,7 @@ function restoreStream() {
   restoring ??= (async () => {
     try {
       await openStream(settings.micLabel);
-      if (!settings.micLabel && HANDSET_LABEL.test(media.micLabel)) {
+      if (!settings.micLabel && isExternalMic(media.micLabel)) {
         settings.micLabel = media.micLabel; // จำไว้ เพื่อเตือนได้ถ้าสายหลุด
         saveSettings();
       }
@@ -249,7 +295,7 @@ function micMissing() {
 function updateIdleWarning() {
   const el = $('idleWarning');
   el.hidden = !micMissing();
-  el.textContent = 'ทีมงาน: ไมค์หูโทรศัพท์หลุด กรุณาเช็กสาย';
+  el.textContent = word('micLost');
 }
 
 navigator.mediaDevices?.addEventListener('devicechange', async () => {
@@ -349,6 +395,9 @@ $('pinInput').addEventListener('keydown', (e) => {
 $('openBooth').addEventListener('click', openBooth);
 $('touchStart').addEventListener('click', () => { if (state === 'idle') runSession(); });
 $('touchStop').addEventListener('click', () => { if (state === 'recording') finishRecording(); });
+for (const button of document.querySelectorAll('.cancel')) {
+  button.addEventListener('click', () => { if (state === 'greeting' || state === 'countdown') goIdle(); });
+}
 $('problemRetry').addEventListener('click', openBooth);
 document.querySelector('.thanks').addEventListener('click', () => {
   if (state !== 'thanks') return;
@@ -405,8 +454,8 @@ setInterval(() => {
 function renderHook() {
   if (hook.learning) return;
   setText('hookStatus', !settings.hook
-    ? 'ยังไม่ได้ตั้ง ระหว่างนี้ใช้ปุ่มแตะบนจอได้'
-    : hook.lifted ? 'ตอนนี้: ยกหูอยู่' : 'ตอนนี้: วางหูอยู่ ลองยกดูว่าข้อความเปลี่ยน');
+    ? word('hookNone')
+    : word(hook.lifted ? 'hookUp' : 'hookDown'));
 }
 
 $('learnHook').addEventListener('click', async () => {
@@ -418,7 +467,7 @@ $('learnHook').addEventListener('click', async () => {
     renderHook();
     return;
   }
-  setText('hookStatus', 'วางหูให้เข้าที่ แล้วยกขึ้น 1 ครั้ง');
+  setText('hookStatus', word('hookLearn'));
   button.textContent = 'ยกเลิก';
   settings.hook = await hook.learn();
   saveSettings();
@@ -435,7 +484,7 @@ async function refreshStorage() {
     return;
   }
   const free = estimate.quota - estimate.usage;
-  const minutes = Math.floor(free / (5.13e6 / 8) / 60);
+  const minutes = Math.floor(free / bytesPerMinute());
   setText('storageStatus', `แอปใช้ได้อีกประมาณ ${gb(free)} อัดได้ราว ${minutes.toLocaleString('th-TH')} นาที`
     + (free < LOW_SPACE ? ' พื้นที่เหลือน้อย ควรลบไฟล์อื่นก่อน' : ''));
 }
@@ -451,12 +500,19 @@ function saveSettings() {
 function applySettings() {
   setText('names', settings.names || 'ยินดีต้อนรับ');
   setText('date', settings.date);
-  document.body.classList.toggle('no-touch', !settings.touch);
-  hook.config = settings.hook;
+  media.quality = settings.quality;
+  document.body.dataset.device = settings.device;
+  document.querySelectorAll('[data-word]').forEach((el) => { el.textContent = word(el.dataset.word); });
+  // โหมดแตะจอกับโหมดไมค์เริ่มจากการแตะจอ จึงซ่อนปุ่มไม่ได้
+  document.body.classList.toggle('no-touch', !settings.touch && settings.device === 'phone');
+  form.elements.touch.closest('label').hidden = settings.device !== 'phone';
+  $('hookRow').hidden = settings.device === 'touch';
+  hook.config = settings.device === 'touch' ? null : settings.hook;
+  renderHook();
 }
 
 function fillForm() {
-  for (const name of ['names', 'date', 'questions', 'maxSeconds', 'pin']) form.elements[name].value = settings[name];
+  for (const name of ['device', 'names', 'date', 'questions', 'quality', 'maxSeconds', 'pin']) form.elements[name].value = settings[name];
   form.elements.touch.checked = settings.touch;
 }
 
@@ -467,6 +523,7 @@ form.addEventListener('input', (e) => {
   settings[name] = type === 'checkbox' ? checked : name === 'maxSeconds' ? Number(value) : name === 'pin' ? value.replace(/\D/g, '') : value;
   saveSettings();
   applySettings();
+  if (name === 'quality' && media.stream) restoreStream(); // เปิดกล้องใหม่ตามความละเอียดที่เลือก
 });
 
 async function loadAsset(key) {
@@ -481,7 +538,7 @@ async function refreshPhoto() {
   $('couplePhoto').hidden = !photoUrl;
   if (photoUrl) $('couplePhoto').src = photoUrl;
   $('photoClear').hidden = !photoUrl;
-  setText('photoStatus', asset ? `ใช้อยู่: ${asset.name}` : 'ยังไม่ได้เลือก หน้ารอจะมีแค่ชื่อกับรูปโทรศัพท์');
+  setText('photoStatus', asset ? `ใช้อยู่: ${asset.name}` : 'ยังไม่ได้เลือก หน้ารอจะมีแค่ชื่อกับภาพวาด');
 }
 
 async function refreshGreeting() {
@@ -492,7 +549,7 @@ async function refreshGreeting() {
   if (greetingUrl) video.src = greetingUrl; else video.removeAttribute('src');
   video.load();
   $('greetingClear').hidden = !greetingUrl;
-  setText('greetingStatus', asset ? `ใช้อยู่: ${asset.name}` : 'ยังไม่ได้เลือก ยกหูแล้วจะนับ 3-2-1 เลย แนะนำยาว 10–15 วินาที');
+  setText('greetingStatus', asset ? `ใช้อยู่: ${asset.name}` : 'ยังไม่ได้เลือก แขกเริ่มแล้วจะนับ 3-2-1 เลย แนะนำยาว 10–15 วินาที');
 }
 $('greetingVideo').addEventListener('error', () => {
   if (greetingUrl) setText('greetingStatus', 'เปิดวิดีโอนี้ไม่ได้ ลองไฟล์ที่ถ่ายจาก iPhone หรือ .mp4');

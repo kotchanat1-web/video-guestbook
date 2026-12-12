@@ -155,6 +155,19 @@ body:not([data-device="phone"]) #touchStop { background: var(--pink); color: var
 .remaining { font-variant-numeric: tabular-nums; min-width: 3em; text-align: right; }
 .record-bar.ending { font-size: clamp(1.6rem, 5vmin, 3rem); }
 
+.thanks.with-qr { flex-direction: row; gap: 6vmin; }
+.thanks.with-qr > div:first-child { flex: 1; max-width: 46ch; }
+.qr-card { display: flex; flex-direction: column; align-items: center; }
+.qr-image { width: min(46vmin, 420px); aspect-ratio: 1; padding: 1.5vmin; background: var(--white); border-radius: 16px; }
+.qr-image svg { display: block; width: 100%; height: 100%; }
+.qr-title { margin-top: 2vmin; font-size: clamp(1.2rem, 3.4vmin, 2.2rem); font-weight: 700; }
+.qr-status { min-height: 1.5em; color: var(--pink-soft); font-size: clamp(0.95rem, 2.3vmin, 1.4rem); }
+.qr-card .guest-button { margin-top: 1.5vmin; }
+@media (orientation: portrait) {
+  .thanks.with-qr { flex-direction: column; }
+  .thanks.with-qr > div:first-child { flex: none; }
+}
+
 .detail { margin-top: 3vmin; color: var(--pink-soft); max-width: 60ch; }
 
 #staffCorner { position: absolute; top: 0; right: 0; width: 96px; height: 96px; border: 0; background: transparent; touch-action: none; }
@@ -230,6 +243,8 @@ nav button[aria-pressed="true"] { border-color: var(--red); font-weight: 700; }
 .column > label { display: grid; gap: 6px; }
 .column > label.check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .check input { width: 24px; height: 24px; accent-color: var(--red); }
+.column > label.check:has(small) { flex-wrap: wrap; }
+.check small { flex-basis: 100%; padding-left: 34px; color: var(--pink-soft); font-size: 0.95rem; }
 .file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .file span, .file small { width: 100%; }
 .file small { color: var(--pink-soft); font-size: 0.95rem; }

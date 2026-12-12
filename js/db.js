@@ -36,7 +36,13 @@ async function run(stores, mode, work) {
   });
 }
 
-const chunkRange = (clipId) => IDBKeyRange.bound([clipId, 0], [clipId, Infinity]);
+// รหัสสุ่มของคลิป ใช้เป็นชื่อในการส่งขึ้น Drive และในลิงก์ QR (96 บิต เดาไม่ได้ และสั้นพอให้ QR ไม่แน่น)
+export function newUid() {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+const chunkRange =(clipId) => IDBKeyRange.bound([clipId, 0], [clipId, Infinity]);
 
 export const getValue = (key) => run('kv', 'readonly', (tx) => tx.objectStore('kv').get(key));
 export const setValue = (key, value) => run('kv', 'readwrite', (tx) => tx.objectStore('kv').put(value, key));

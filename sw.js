@@ -1,6 +1,6 @@
 // เก็บตัวแอปไว้ในเครื่อง ให้เปิดได้โดยไม่ต้องมีเน็ต
 // แก้ไฟล์ใดก็ตามในแอปแล้ว ต้องเปลี่ยนเลขเวอร์ชันนี้ด้วย iPad ถึงจะโหลดของใหม่
-const VERSION = 'guestbook-v4';
+const VERSION = 'guestbook-v5';
 const FILES = [
   './', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/cloud.js', 'js/db.js', 'js/hook.js', 'js/media.js', 'js/qr.js',

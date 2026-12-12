@@ -8,6 +8,7 @@ export const IS_IPAD = /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navi
 export const isExternalMic = (label) => /usb|headset|handset|external|หูฟัง/i.test(label)
   || (IS_IPAD && label !== '' && !/ipad|iphone/i.test(label));
 const MIN_SECONDS = 2;
+const CAMERA_TIMEOUT = 15_000;
 
 let audio;
 let meterSource;
@@ -57,9 +58,10 @@ export function closeStream() {
   media.stream = null;
 }
 
-async function request(micId) {
+// ระบบอาจไม่ตอบเลยตอนขอกล้อง เช่น ถูกแอปอื่นจับไว้ ให้เลิกรอ และปิดกล้องที่มาช้าทิ้ง
+function request(micId) {
   const { width, height } = QUALITY[media.quality];
-  return navigator.mediaDevices.getUserMedia({
+  const asked = navigator.mediaDevices.getUserMedia({
     video: { facingMode: 'user', width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: 30 } },
     audio: {
       ...(micId ? { deviceId: { exact: micId } } : {}),
@@ -67,6 +69,20 @@ async function request(micId) {
       noiseSuppression: true,
       autoGainControl: true,
     },
+  });
+  return new Promise((resolve, reject) => {
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      reject(new Error('กล้องหรือไมค์ไม่ตอบ'));
+    }, CAMERA_TIMEOUT);
+    asked.then((stream) => {
+      if (late) stream.getTracks().forEach((t) => t.stop());
+      else { clearTimeout(timer); resolve(stream); }
+    }, (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
   });
 }
 
@@ -103,6 +119,9 @@ function connectMeter() {
   analyser ??= new AnalyserNode(audio, { fftSize: 1024 });
   meterSource.connect(analyser);
 }
+
+// แถบเสียงอ่านค่าได้จริงหรือยัง (ถ้าเสียงถูกพักไว้ ค่าที่อ่านได้เชื่อไม่ได้)
+export const meterLive = () => Boolean(analyser) && audio?.state === 'running';
 
 // ความดังของไมค์ 0–1
 export function micLevel() {
@@ -143,9 +162,10 @@ export async function startRecording(question, onFailure) {
   };
 
   recorder.ondataavailable = (event) => {
-    if (!event.data.size) return;
+    if (!event.data.size || failure) return;
     const n = seq++;
     writes = writes.then(async () => {
+      if (failure) return; // เขียนไม่ได้แล้ว ไม่ต้องรอก้อนที่เหลือ
       await addChunk(id, n, await event.data.arrayBuffer());
       size += event.data.size;
     }).catch(fail);
@@ -157,6 +177,7 @@ export async function startRecording(question, onFailure) {
   recorder.start(1000);
 
   return {
+    id,
     uid,
     // คืน true ถ้ามีคลิปเก็บไว้ในเครื่อง
     async stop() {

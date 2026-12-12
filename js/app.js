@@ -4,7 +4,7 @@ import { cloud, setupCloud, connectCloud, testCloud, syncNow, shareLink } from '
 import { qrSvg } from './qr.js';
 import {
   media, unlockAudio, beep, wait, openStream, closeStream, streamIsLive,
-  refreshMics, micLevel, startRecording, isExternalMic, IS_IPAD, bytesPerMinute,
+  refreshMics, micLevel, meterLive, startRecording, isExternalMic, IS_IPAD, bytesPerMinute,
 } from './media.js';
 
 const $ = (id) => document.getElementById(id);
@@ -92,6 +92,14 @@ let photoUrl = null;
 let thanksTimer = 0;
 let qrUid = '';       // คลิปที่ QR บนจอชี้ไป
 let qrUntil = 0;
+let problemTimer = 0;
+let loudest = 0;      // เสียงดังสุดในคลิปที่กำลังอัด
+let metered = false;  // อ่านแถบเสียงได้จริงระหว่างอัด
+let lastSilent = false;
+
+const RECOVER_DELAY = 10_000;
+const SILENT_LEVEL = 0.05;   // ราว -57 dB เบากว่านี้ถือว่าไม่มีเสียง
+const SILENT_MIN_SECONDS = 4;
 let wakeLock = null;
 
 const hook = new HookSwitch({ onLift: handleLift, onHang: handleHang });
@@ -193,10 +201,17 @@ async function record(question, active) {
     return;
   }
   recording = current;
+  recording.startedAt = performance.now();
+  loudest = 0;
+  metered = false;
   setState('recording');
 
   const endsAt = performance.now() + settings.maxSeconds * 1000;
   while (active() && state === 'recording') {
+    if (meterLive()) {
+      metered = true;
+      loudest = Math.max(loudest, micLevel());
+    }
     const left = Math.max(0, Math.ceil((endsAt - performance.now()) / 1000));
     setText('remaining', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
     document.querySelector('.record-bar').classList.toggle('ending', left <= 10);
@@ -232,12 +247,22 @@ async function finishRecording(failure) {
     if (liftedWhileSaving && hook.lifted) runSession();
     return;
   }
+  checkSilence(current);
   setText('thanksHint', hook.lifted || settings.device !== 'phone' ? word('putBack') : '');
   const qr = settings.qr && settings.cloud && showQr(current.uid);
   setState('thanks');
   if (hook.lifted) beep(660, 0.25);
   // ถ้าหูยังยกอยู่ ให้รอจนวาง ไม่อย่างนั้นจะกลับหน้ารอทั้งที่หูยังไม่เข้าที่
   thanksTimer = setTimeout(() => { if (state === 'thanks' && !hook.lifted) goIdle(); }, qr ? QR_SECONDS * 1000 : 5000);
+}
+
+// ไมค์ถูกปิดเสียงที่ตัวไมค์หรือสายหลวม: ภาพมาแต่เสียงเงียบ ให้ทีมงานรู้ตั้งแต่คลิปแรก
+function checkSilence(take) {
+  const seconds = (performance.now() - take.startedAt) / 1000;
+  if (!metered || seconds < SILENT_MIN_SECONDS) return;
+  lastSilent = loudest < SILENT_LEVEL;
+  if (lastSilent) db.updateClip(take.id, { silent: true }).catch(() => {});
+  updateIdleWarning();
 }
 
 const QR_SECONDS = 60;
@@ -273,8 +298,27 @@ function renderQrStatus() {
 
 function showProblem(error) {
   session += 1;
-  setText('problemDetail', describe(error));
+  clearTimeout(problemTimer);
+  // พื้นที่เต็มหรือไม่ได้อนุญาตกล้อง ลองใหม่เองก็ไม่หาย ต้องให้ทีมงานแก้
+  const retry = !['QuotaExceededError', 'NotAllowedError'].includes(error?.name);
+  setText('problemDetail', describe(error) + (retry ? ' · ระบบกำลังลองเปิดใหม่เอง' : ''));
   setState('problem');
+  if (retry) problemTimer = setTimeout(autoRecover, RECOVER_DELAY);
+}
+
+async function autoRecover() {
+  if (state !== 'problem') return;
+  try {
+    await db.listClips(); // ที่เก็บข้อมูลกลับมาใช้ได้หรือยัง
+  } catch (error) {
+    showProblem(error);
+    return;
+  }
+  if (!streamIsLive()) await restoreStream(); // ถ้าไม่สำเร็จ จะขึ้นหน้านี้ใหม่และนัดลองอีกรอบเอง
+  if (state === 'problem' && streamIsLive()) {
+    hook.reset();
+    goIdle();
+  }
 }
 
 function describe(error) {
@@ -321,6 +365,14 @@ async function showStream() {
 function watchTracks() {
   const stream = media.stream;
   for (const track of stream.getTracks()) {
+    // iPadOS พักกล้องหรือไมค์ชั่วคราวได้ เช่น มีสายเข้า ถ้าพักนานระหว่างอัด คลิปจะไม่มีภาพหรือเสียง
+    track.onmute = () => {
+      setTimeout(() => {
+        if (media.stream === stream && track.muted && state === 'recording') {
+          finishRecording(new Error('ระบบพักกล้องหรือไมค์ระหว่างอัด ส่วนที่อัดไปแล้วยังอยู่'));
+        }
+      }, 2000);
+    };
     track.onended = () => {
       if (media.stream !== stream) return;
       if (state === 'recording') finishRecording(new Error('กล้องหรือไมค์หลุดระหว่างอัด ส่วนที่อัดไปแล้วยังอยู่'));
@@ -335,8 +387,10 @@ function micMissing() {
 
 function updateIdleWarning() {
   const el = $('idleWarning');
-  el.hidden = !micMissing();
-  el.textContent = word('micLost');
+  const text = micMissing() ? word('micLost')
+    : lastSilent ? 'ทีมงาน: คลิปล่าสุดแทบไม่มีเสียง เช็กไมค์และปุ่มปิดเสียงบนไมค์' : '';
+  el.hidden = !text;
+  el.textContent = text;
 }
 
 navigator.mediaDevices?.addEventListener('devicechange', async () => {
@@ -396,6 +450,7 @@ function unlockGreeting() {
 async function closeBooth() {
   if (recording) await finishRecording();
   session += 1;
+  clearTimeout(problemTimer);
   clearTimeout(thanksTimer);
   $('greetingVideo').pause();
   setState('staff');
@@ -683,7 +738,9 @@ function fileName(clip) {
 }
 
 async function refreshClips() {
-  clips = (await db.listClips()).filter((c) => c.status !== 'recording');
+  // คลิปที่ค้างสถานะกำลังอัด เช่น ตอนพื้นที่เต็ม ให้กู้และแสดงด้วย ไม่ต้องรอเปิดแอปใหม่
+  if (!recording) await db.recoverClips().catch(() => 0);
+  clips = (await db.listClips()).filter((c) => !recording || c.status !== 'recording');
   setText('clipCount', clips.length || '');
   $('noClips').hidden = clips.length > 0;
   document.querySelector('.export').hidden = clips.length === 0;
@@ -701,7 +758,9 @@ function clipRow(clip) {
   title.textContent = `#${clip.id} ${time}`;
   const detail = document.createElement('small');
   detail.textContent = [
-    clip.status === 'recovered' ? 'กู้คืนจากการหยุดกลางคัน' : `${clip.seconds} วินาที`,
+    clip.status === 'recovered' ? 'กู้คืนจากการหยุดกลางคัน'
+      : clip.status === 'recording' ? 'บันทึกไม่ครบ ลองเปิดดู' : `${clip.seconds} วินาที`,
+    clip.silent ? 'แทบไม่มีเสียง' : '',
     `${(clip.size / 1e6).toFixed(1)} MB`,
     clip.exported ? 'ส่งออกแล้ว' : 'ยังไม่ส่งออก',
     clip.uploaded ? 'อยู่ใน Drive แล้ว' : '',

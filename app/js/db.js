@@ -3,10 +3,30 @@
 
 const DB_NAME = 'wedding-guestbook';
 export const EMPTY_CLIP = 20_000; // เล็กกว่านี้มีแค่หัวไฟล์ ไม่มีภาพ เปิดไม่ได้
+const OPEN_TIMEOUT = 8_000;
+const TX_TIMEOUT = 20_000;
 let dbPromise;
+let current = null;
+
+// ทิ้งการเชื่อมต่อที่เสีย ครั้งถัดไปจะเปิดใหม่ (Safari ทำการเชื่อมต่อหลุดหรือค้างได้)
+function forget(db) {
+  if (current !== db) return;
+  current = null;
+  dbPromise = undefined;
+  try { db.close(); } catch { /* ปิดไปแล้ว */ }
+}
 
 function open() {
-  dbPromise ??= new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+  const attempt = new Promise((resolve, reject) => {
+    let settled = false;
+    const drop = () => { if (dbPromise === attempt) dbPromise = undefined; };
+    // Safari บางรุ่นเปิดฐานข้อมูลแล้วค้างไม่ตอบ ให้เลิกรอแล้วลองใหม่ครั้งหน้า
+    const timer = setTimeout(() => {
+      settled = true;
+      drop();
+      reject(new Error('ที่เก็บข้อมูลในเครื่องไม่ตอบ'));
+    }, OPEN_TIMEOUT);
     const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -16,23 +36,59 @@ function open() {
     };
     req.onsuccess = () => {
       const db = req.result;
+      if (settled) { db.close(); return; }
+      settled = true;
+      clearTimeout(timer);
+      current = db;
       // iPadOS อาจปิดการเชื่อมต่อเองเมื่อแอปอยู่เบื้องหลัง ให้เปิดใหม่ครั้งถัดไป
-      db.onclose = () => { dbPromise = undefined; };
+      db.onclose = () => forget(db);
       resolve(db);
     };
-    req.onerror = () => { dbPromise = undefined; reject(req.error); };
+    req.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      drop();
+      reject(req.error);
+    };
   });
-  return dbPromise;
+  dbPromise = attempt;
+  return attempt;
 }
 
-async function run(stores, mode, work) {
+const BROKEN = ['InvalidStateError', 'UnknownError'];
+
+async function run(stores, mode, work, again = true) {
   const db = await open();
+  let tx;
+  try {
+    tx = db.transaction(stores, mode);
+  } catch (error) {
+    forget(db);
+    if (again && BROKEN.includes(error.name)) return run(stores, mode, work, false); // เปิดใหม่แล้วลองอีกครั้ง
+    throw error;
+  }
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(stores, mode);
-    const req = work(tx);
-    tx.oncomplete = () => resolve(req?.result);
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error ?? new Error('บันทึกข้อมูลไม่สำเร็จ'));
+    const timer = setTimeout(() => {
+      try { tx.abort(); } catch { /* จบไปแล้ว */ }
+      forget(db);
+      reject(new Error('ที่เก็บข้อมูลในเครื่องไม่ตอบ'));
+    }, TX_TIMEOUT);
+    const finish = (settle, value) => { clearTimeout(timer); settle(value); };
+    let req;
+    try {
+      req = work(tx);
+    } catch (error) {
+      forget(db);
+      finish(reject, error);
+      return;
+    }
+    tx.oncomplete = () => finish(resolve, req?.result);
+    tx.onerror = () => {
+      if (BROKEN.includes(tx.error?.name)) forget(db);
+      finish(reject, tx.error);
+    };
+    tx.onabort = () => finish(reject, tx.error ?? new Error('บันทึกข้อมูลไม่สำเร็จ'));
   });
 }
 

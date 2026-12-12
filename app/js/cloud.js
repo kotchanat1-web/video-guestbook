@@ -1,6 +1,6 @@
 // สำรองคลิปขึ้น Google Drive ผ่านสคริปต์ของเจ้าของงาน (cloud/Code.gs)
 // ส่งทีละก้อนและต่อจากจุดเดิมได้ คลิปใน iPad ไม่ถูกแตะต้อง
-import { listClips, readClip, updateClip } from './db.js';
+import { listClips, readClip, updateClip, newUid } from './db.js';
 import { wait } from './media.js';
 
 const PART = 4 * 1024 * 1024; // Drive บังคับให้เป็นจำนวนเท่าของ 256 KB
@@ -8,7 +8,8 @@ const RETRY_MIN = 5_000;
 const RETRY_MAX = 120_000;
 const SCRIPT_URL = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/;
 
-export const cloud = { state: 'off', progress: 0, error: '' };
+// uid: คลิปที่กำลังส่ง, sent: คลิปที่ส่งครบในรอบนี้, share: ให้ Drive เปิดลิงก์ให้แขกโหลด
+export const cloud = { state: 'off', progress: 0, error: '', uid: '', sent: new Set(), share: false };
 
 let config = null;   // { url, key } เมื่อเชื่อมต่อแล้ว
 let nameOf = null;
@@ -57,6 +58,9 @@ async function call(target, body) {
   throw new Error(`Google Drive แจ้งว่า ${result.error}`);
 }
 
+// ลิงก์ที่แขกเปิดจาก QR ใช้ได้ก่อนส่งเสร็จ หน้านั้นจะบอกให้รอ
+export const shareLink = (uid) => (config ? `${config.url}?v=${encodeURIComponent(uid)}` : '');
+
 export async function testCloud(url, key) {
   const local = location.hostname === 'localhost' && url.startsWith('http://localhost:');
   if (!SCRIPT_URL.test(url) && !local) throw new Error('ลิงก์ต้องขึ้นต้นด้วย https://script.google.com และลงท้ายด้วย /exec');
@@ -74,12 +78,13 @@ const toBase64 = (blob) => new Promise((resolve, reject) => {
 async function upload(target, clip) {
   let { uid } = clip;
   if (!uid) {
-    uid = crypto.randomUUID(); // เก็บก่อนส่ง เพื่อให้เปิดแอปใหม่แล้วส่งต่อไฟล์เดิม ไม่เกิดไฟล์ซ้ำ
+    uid = newUid(); // คลิปรุ่นเก่าที่ยังไม่มีรหัส เก็บก่อนส่ง เพื่อให้เปิดแอปใหม่แล้วส่งต่อไฟล์เดิม ไม่เกิดไฟล์ซ้ำ
     await updateClip(clip.id, { uid });
   }
   const blob = await readClip(clip);
   if (blob.size === 0) throw new Error('อ่านคลิปจาก iPad ไม่ได้');
-  const info = { uid, size: blob.size };
+  const info = { uid, size: blob.size, share: cloud.share };
+  cloud.uid = uid;
   const start = () => call(target, { action: 'start', ...info, name: nameOf(clip), type: clip.type });
 
   let status = await start();
@@ -94,6 +99,7 @@ async function upload(target, clip) {
     status = next;
   }
   await updateClip(clip.id, { uploaded: true });
+  cloud.sent.add(uid);
 }
 
 // เรียกซ้ำได้เสมอ: ถ้ากำลังส่งอยู่จะวนดูคิวอีกรอบ ถ้ากำลังรอลองใหม่จะลองทันที
@@ -113,9 +119,11 @@ export async function syncNow() {
       const target = config;
       let clip;
       try {
-        const queue = (await listClips()).filter((c) => c.status !== 'recording' && !c.uploaded);
+        // คลิปล่าสุดก่อน เพราะเจ้าของคลิปอาจยังยืนสแกน QR อยู่
+        const queue = (await listClips()).filter((c) => c.status !== 'recording' && !c.uploaded).reverse();
         clip = queue.find((c) => c.id !== failedId) ?? queue[0];
         if (!clip) {
+          cloud.uid = '';
           set('done', '');
           if (again) continue;
           break;

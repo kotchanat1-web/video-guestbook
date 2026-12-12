@@ -1,5 +1,5 @@
 // กล้อง ไมค์ เสียงตี๊ด และการอัดลงเครื่อง
-import { createClip, updateClip, addChunk, deleteClip, EMPTY_CLIP } from './db.js';
+import { createClip, updateClip, addChunk, deleteClip, newUid, EMPTY_CLIP } from './db.js';
 
 // Safari บน iPad แนะนำตัวเองเป็น Macintosh จึงต้องดูจอสัมผัสประกอบ
 export const IS_IPAD = /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
@@ -129,7 +129,8 @@ export async function startRecording(question, onFailure) {
   });
   const type = (recorder.mimeType || 'video/mp4').split(';')[0];
   const createdAt = Date.now();
-  const id = await createClip({ createdAt, type, question, status: 'recording', size: 0, seconds: 0, exported: false });
+  const uid = newUid();
+  const id = await createClip({ createdAt, uid, type, question, status: 'recording', size: 0, seconds: 0, exported: false });
 
   let seq = 0;
   let size = 0;
@@ -156,6 +157,7 @@ export async function startRecording(question, onFailure) {
   recorder.start(1000);
 
   return {
+    uid,
     // คืน true ถ้ามีคลิปเก็บไว้ในเครื่อง
     async stop() {
       const seconds = (performance.now() - startedAt) / 1000;

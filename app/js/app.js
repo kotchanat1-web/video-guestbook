@@ -1,6 +1,7 @@
 import * as db from './db.js';
 import { HookSwitch } from './hook.js';
-import { cloud, setupCloud, connectCloud, testCloud, syncNow } from './cloud.js';
+import { cloud, setupCloud, connectCloud, testCloud, syncNow, shareLink } from './cloud.js';
+import { qrSvg } from './qr.js';
 import {
   media, unlockAudio, beep, wait, openStream, closeStream, streamIsLive,
   refreshMics, micLevel, startRecording, isExternalMic, IS_IPAD, bytesPerMinute,
@@ -73,6 +74,7 @@ const DEFAULTS = {
   micLabel: '',
   hook: null,
   cloud: null, // { url, key } ของสคริปต์ Google Drive
+  qr: true,     // ขึ้น QR ให้แขกโหลดคลิป เมื่อเชื่อมต่อ Drive แล้ว
 };
 
 const LOW_SPACE = 1.5e9;
@@ -88,6 +90,8 @@ let questionIndex = 0;
 let greetingUrl = null;
 let photoUrl = null;
 let thanksTimer = 0;
+let qrUid = '';       // คลิปที่ QR บนจอชี้ไป
+let qrUntil = 0;
 let wakeLock = null;
 
 const hook = new HookSwitch({ onLift: handleLift, onHang: handleHang });
@@ -110,12 +114,14 @@ function handleHang() {
   renderHook();
   if (state === 'greeting' || state === 'countdown') goIdle();
   else if (state === 'recording') finishRecording();
-  else if (state === 'thanks') goIdle();
+  // มี QR: วางหูแล้วยังให้สแกนต่อได้ จนครบเวลาหรือแตะเสร็จแล้ว
+  else if (state === 'thanks' && (!qrUid || performance.now() > qrUntil)) goIdle();
 }
 
 function goIdle() {
   session += 1;
   clearTimeout(thanksTimer);
+  hideQr();
   $('greetingVideo').pause();
   setState('idle');
   updateIdleWarning();
@@ -227,10 +233,42 @@ async function finishRecording(failure) {
     return;
   }
   setText('thanksHint', hook.lifted || settings.device !== 'phone' ? word('putBack') : '');
+  const qr = settings.qr && settings.cloud && showQr(current.uid);
   setState('thanks');
   if (hook.lifted) beep(660, 0.25);
   // ถ้าหูยังยกอยู่ ให้รอจนวาง ไม่อย่างนั้นจะกลับหน้ารอทั้งที่หูยังไม่เข้าที่
-  thanksTimer = setTimeout(() => { if (state === 'thanks' && !hook.lifted) goIdle(); }, 5000);
+  thanksTimer = setTimeout(() => { if (state === 'thanks' && !hook.lifted) goIdle(); }, qr ? QR_SECONDS * 1000 : 5000);
+}
+
+const QR_SECONDS = 60;
+
+function showQr(uid) {
+  const link = shareLink(uid);
+  try {
+    $('qrImage').innerHTML = qrSvg(link);
+  } catch {
+    return false; // ลิงก์ยาวผิดปกติ ข้ามไป แขกยังได้หน้าขอบคุณตามเดิม
+  }
+  qrUid = uid;
+  qrUntil = performance.now() + QR_SECONDS * 1000;
+  $('qrCard').hidden = false;
+  document.querySelector('.thanks').classList.add('with-qr');
+  renderQrStatus();
+  return true;
+}
+
+function hideQr() {
+  qrUid = '';
+  $('qrCard').hidden = true;
+  $('qrImage').replaceChildren();
+  document.querySelector('.thanks').classList.remove('with-qr');
+}
+
+function renderQrStatus() {
+  if (!qrUid) return;
+  setText('qrStatus', cloud.sent.has(qrUid) ? 'วิดีโอพร้อมแล้ว'
+    : cloud.uid === qrUid && cloud.state === 'sending' ? `กำลังส่งวิดีโอ ${Math.round(cloud.progress * 100)}% สแกนเก็บไว้ได้เลย`
+      : 'สแกนเก็บไว้ได้เลย วิดีโอจะพร้อมในอีกสักครู่');
 }
 
 function showProblem(error) {
@@ -402,8 +440,9 @@ for (const button of document.querySelectorAll('.cancel')) {
   button.addEventListener('click', () => { if (state === 'greeting' || state === 'countdown') goIdle(); });
 }
 $('problemRetry').addEventListener('click', openBooth);
+$('qrDone').addEventListener('click', () => { if (state === 'thanks') goIdle(); });
 document.querySelector('.thanks').addEventListener('click', () => {
-  if (state !== 'thanks') return;
+  if (state !== 'thanks' || qrUid) return; // มี QR อยู่ ต้องแตะปุ่มเสร็จแล้ว กันแตะโดนตอนสแกน
   hook.reset(); // ทางออกเมื่อสวิตช์ค้าง
   goIdle();
 });
@@ -507,6 +546,7 @@ async function renderCloud() {
       : cloud.state === 'waiting' ? `${count} จะลองใหม่เอง: ${cloud.error}`
         : count;
   document.querySelectorAll('[data-cloud-status]').forEach((el) => { el.textContent = text; });
+  $('qrNeeds').hidden = Boolean(settings.cloud);
   $('cloudForm').hidden = Boolean(settings.cloud);
   $('cloudOff').hidden = !settings.cloud;
 }
@@ -559,12 +599,14 @@ function applySettings() {
   form.elements.touch.closest('label').hidden = settings.device !== 'phone';
   $('hookRow').hidden = settings.device === 'touch';
   hook.config = settings.device === 'touch' ? null : settings.hook;
+  cloud.share = settings.qr;
   renderHook();
 }
 
 function fillForm() {
   for (const name of ['device', 'names', 'date', 'questions', 'quality', 'maxSeconds', 'pin']) form.elements[name].value = settings[name];
   form.elements.touch.checked = settings.touch;
+  form.elements.qr.checked = settings.qr;
 }
 
 form.addEventListener('submit', (e) => e.preventDefault());
@@ -806,6 +848,7 @@ async function start() {
     nameOf: fileName,
     onChange: async () => {
       renderCloud();
+      renderQrStatus();
       // ป้าย "อยู่ใน Drive แล้ว" ในรายการ เปลี่ยนเฉพาะเมื่อส่งครบคิว ไม่รบกวนปุ่มที่กำลังแตะ
       if (cloud.state === 'done' && state === 'staff' && lastState !== 'done') await refreshClips();
       lastState = cloud.state;

@@ -71,8 +71,16 @@
     <section class="screen saving"><h1>กำลังบันทึก</h1></section>
 
     <section class="screen thanks">
-      <h1>ขอบคุณสำหรับคำอวยพร</h1>
-      <p id="thanksHint" class="sub"></p>
+      <div>
+        <h1>ขอบคุณสำหรับคำอวยพร</h1>
+        <p id="thanksHint" class="sub"></p>
+      </div>
+      <div id="qrCard" class="qr-card" hidden>
+        <div id="qrImage" class="qr-image" role="img" aria-label="QR สำหรับโหลดคลิป"></div>
+        <p class="qr-title">สแกนเพื่อเก็บคลิปของคุณ</p>
+        <p id="qrStatus" class="qr-status"></p>
+        <button id="qrDone" class="guest-button" type="button">เสร็จแล้ว</button>
+      </div>
     </section>
 
     <section class="screen problem">
@@ -178,6 +186,8 @@
             </select>
           </label>
           <label class="check"><input type="checkbox" name="touch"> แสดงปุ่มแตะบนจอ เผื่อสวิตช์มีปัญหา</label>
+          <label class="check"><input type="checkbox" name="qr"> หลังอัด ขึ้น QR ให้แขกโหลดคลิปของตัวเอง
+            <small id="qrNeeds">ต้องเชื่อมต่อ Google Drive และบูธต้องมีเน็ต</small></label>
           <label>รหัสเข้าเมนูทีมงาน (ตัวเลข เว้นว่างได้)
             <input name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="8">
           </label>

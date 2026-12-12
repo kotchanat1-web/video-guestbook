@@ -2,6 +2,7 @@
 // วิธีติดตั้งอยู่ใน README.md หัวข้อ "สำรองขึ้น Google Drive"
 //
 // สคริปต์นี้เห็นเฉพาะไฟล์ที่ตัวเองสร้าง (สิทธิ์ drive.file) ไม่เห็นไฟล์อื่นใน Drive
+// ถ้าเปิด QR ในแอป คลิปที่ส่งมาจะเปิดให้ทุกคนที่มีลิงก์ดูได้ ลิงก์สุ่มยาวจนเดาไม่ได้
 
 const FOLDER_NAME = 'Wedding Video Guestbook';
 const MAX_SIZE = 2 * 1024 * 1024 * 1024;
@@ -43,7 +44,10 @@ function handle(request) {
 
   const slot = 'u_' + request.uid;
   const saved = JSON.parse(props.getProperty(slot) || 'null');
-  if (saved && saved.done) return { ok: true, done: true, offset: size };
+  if (saved && saved.done) {
+    if (request.share && saved.id && !saved.shared) finish(props, slot, saved.id, true);
+    return { ok: true, done: true, offset: size };
+  }
 
   let uri = saved && saved.uri;
   let state = null;
@@ -66,8 +70,53 @@ function handle(request) {
     throw new Error('bad action');
   }
 
-  if (state.done) props.setProperty(slot, JSON.stringify({ done: true }));
+  if (state.done) finish(props, slot, state.id, request.share);
   return { ok: true, done: Boolean(state.done), offset: state.offset };
+}
+
+// ส่งครบแล้ว: จำรหัสไฟล์ไว้ และเปิดให้แขกโหลดถ้าแอปขอ
+function finish(props, slot, id, share) {
+  let shared = false;
+  if (share) {
+    try {
+      Drive.Permissions.create({ role: 'reader', type: 'anyone' }, id);
+      shared = true;
+    } catch (error) {
+      console.error('เปิดลิงก์ให้แขกไม่ได้', error); // เช่น บัญชีองค์กรห้ามแชร์ออกนอก
+    }
+  }
+  props.setProperty(slot, JSON.stringify({ done: true, id: id, shared: shared }));
+}
+
+// หน้าที่แขกเปิดจาก QR: ?v=รหัสคลิป
+function doGet(e) {
+  const uid = String((e && e.parameter && e.parameter.v) || '');
+  const valid = /^[\w-]{10,64}$/.test(uid); // ตัวอักษรอื่นไม่รับ จึงใส่ลงในหน้าได้ปลอดภัย
+  const saved = valid ? JSON.parse(PropertiesService.getScriptProperties().getProperty('u_' + uid) || 'null') : null;
+  let body;
+  if (saved && saved.done && saved.shared) {
+    body = '<h1>คลิปของคุณพร้อมแล้ว</h1>'
+      + '<a class="button" href="https://drive.google.com/uc?export=download&id=' + saved.id + '">ดาวน์โหลดวิดีโอ</a>'
+      + '<a class="button light" href="https://drive.google.com/file/d/' + saved.id + '/view">เปิดดูใน Google Drive</a>'
+      + '<p><b>iPhone:</b> กดดาวน์โหลด แล้วเปิดไฟล์จากแอปไฟล์ → แชร์ → บันทึกวิดีโอ</p>'
+      + '<p><b>Android:</b> ไฟล์อยู่ในโฟลเดอร์ดาวน์โหลด</p>';
+  } else if (saved && saved.done) {
+    body = '<h1>คลิปนี้ไม่ได้เปิดให้โหลด</h1><p>ติดต่อเจ้าของงานได้เลย</p>';
+  } else if (valid) {
+    body = '<h1>วิดีโอกำลังส่งจากบูธ</h1><p>ปกติใช้เวลาไม่กี่นาที ถ้าบูธไม่มีเน็ตอาจนานกว่านั้น</p>'
+      + '<a class="button" href="' + ScriptApp.getService().getUrl() + '?v=' + uid + '">ลองเปิดอีกครั้ง</a>'
+      + '<p>เก็บลิงก์นี้ไว้ แล้วกลับมาเปิดทีหลังได้</p>';
+  } else {
+    body = '<h1>ไม่พบคลิป</h1>';
+  }
+  return HtmlService.createHtmlOutput(
+    '<!DOCTYPE html><base target="_top"><style>'
+    + 'body{font-family:system-ui,sans-serif;background:#143c33;color:#fff;text-align:center;padding:8vw 6vw;line-height:1.5}'
+    + 'h1{font-size:1.6rem}p{opacity:.9}.button{display:block;margin:1rem auto;max-width:22rem;padding:1rem;border-radius:999px;'
+    + 'background:#f5c6cf;color:#143c33;font-weight:700;text-decoration:none}.light{background:transparent;color:#fff;border:2px solid #f5c6cf}'
+    + '</style>' + body)
+    .setTitle('คลิปอวยพรของคุณ')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 function ping() {
@@ -122,7 +171,7 @@ function parseState(response, size) {
   if (code === 200 || code === 201) {
     const file = JSON.parse(response.getContentText());
     if (Number(file.size) !== size) throw new Error('ขนาดไฟล์ใน Drive ไม่ตรง');
-    return { done: true, offset: size };
+    return { done: true, offset: size, id: file.id };
   }
   if (code === 308) {
     const range = header(response, 'Range');

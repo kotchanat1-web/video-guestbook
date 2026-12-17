@@ -75,6 +75,8 @@ const DEFAULTS = {
   hook: null,
   cloud: null, // { url, key } ของสคริปต์ Google Drive
   qr: true,     // ขึ้น QR ให้แขกโหลดคลิป เมื่อเชื่อมต่อ Drive แล้ว
+  greetingLoop: true,  // วิดีโอทักทายเล่นวนที่หน้าแรก แทนการเล่นหลังแขกแตะ
+  greetingSound: true,
 };
 
 const LOW_SPACE = 1.5e9;
@@ -107,6 +109,31 @@ const hook = new HookSwitch({ onLift: handleLift, onHang: handleHang });
 function setState(next) {
   state = next;
   document.body.dataset.state = next;
+  if (next === 'idle') playIdleVideo();
+  else $('idleVideo').pause(); // หยุดก่อนนับถอยหลัง เสียงวิดีโอจะได้ไม่เข้าไมค์
+}
+
+const idleLoop = () => Boolean(greetingUrl) && settings.greetingLoop;
+
+function playIdleVideo() {
+  const video = $('idleVideo');
+  if (!idleLoop()) {
+    video.pause();
+    return;
+  }
+  video.muted = !settings.greetingSound;
+  video.play().catch(() => {
+    // เบราว์เซอร์ไม่ยอมเล่นมีเสียง ก็ยังวนภาพแบบไม่มีเสียงไว้
+    video.muted = true;
+    video.play().catch(() => {});
+  });
+}
+
+function renderIdleMedia() {
+  $('idleVideo').hidden = !idleLoop();
+  $('couplePhoto').hidden = !photoUrl || idleLoop();
+  form.elements.greetingSound.closest('label').hidden = !settings.greetingLoop;
+  if (state === 'idle') playIdleVideo();
 }
 
 /* ================= ขั้นตอนของแขก ================= */
@@ -149,7 +176,7 @@ async function runSession() {
   const question = questions.length ? questions[questionIndex++ % questions.length] : '';
   document.querySelectorAll('.question').forEach((el) => { el.textContent = question; });
 
-  if (greetingUrl) {
+  if (greetingUrl && !settings.greetingLoop) {
     setState('greeting');
     await playGreeting(active);
     if (!active()) return;
@@ -410,6 +437,7 @@ document.addEventListener('visibilitychange', () => {
   }
   if (state === 'staff') return;
   keepAwake();
+  if (state === 'idle') playIdleVideo();
   if (state === 'idle' && !streamIsLive()) restoreStream();
 });
 
@@ -427,7 +455,8 @@ async function openBooth() {
   hideNotice();
   // ทั้งสองอย่างนี้ต้องเริ่มในจังหวะที่แตะจอ ก่อน await ใดๆ
   const audioReady = unlockAudio();
-  if (greetingUrl) unlockGreeting();
+  if (idleLoop()) playIdleVideo(); // เริ่มเล่นในจังหวะแตะ iPad จึงยอมให้มีเสียง
+  else if (greetingUrl) unlockGreeting();
   await audioReady;
   if (!streamIsLive()) await restoreStream();
   if (!streamIsLive()) return;
@@ -490,6 +519,7 @@ $('pinInput').addEventListener('keydown', (e) => {
 
 $('openBooth').addEventListener('click', openBooth);
 $('touchStart').addEventListener('click', () => { if (state === 'idle') runSession(); });
+$('idleVideo').addEventListener('click', () => { if (state === 'idle') runSession(); });
 $('touchStop').addEventListener('click', () => { if (state === 'recording') finishRecording(); });
 for (const button of document.querySelectorAll('.cancel')) {
   button.addEventListener('click', () => { if (state === 'greeting' || state === 'countdown') goIdle(); });
@@ -655,6 +685,7 @@ function applySettings() {
   $('hookRow').hidden = settings.device === 'touch';
   hook.config = settings.device === 'touch' ? null : settings.hook;
   cloud.share = settings.qr;
+  renderIdleMedia();
   renderHook();
 }
 
@@ -662,6 +693,8 @@ function fillForm() {
   for (const name of ['device', 'names', 'date', 'questions', 'quality', 'maxSeconds', 'pin']) form.elements[name].value = settings[name];
   form.elements.touch.checked = settings.touch;
   form.elements.qr.checked = settings.qr;
+  form.elements.greetingLoop.checked = settings.greetingLoop;
+  form.elements.greetingSound.checked = settings.greetingSound;
 }
 
 form.addEventListener('submit', (e) => e.preventDefault());
@@ -683,8 +716,8 @@ async function refreshPhoto() {
   if (photoUrl) URL.revokeObjectURL(photoUrl);
   const asset = await loadAsset('photo');
   photoUrl = asset?.url ?? null;
-  $('couplePhoto').hidden = !photoUrl;
   if (photoUrl) $('couplePhoto').src = photoUrl;
+  renderIdleMedia();
   $('photoClear').hidden = !photoUrl;
   setText('photoStatus', asset ? `ใช้อยู่: ${asset.name}` : 'ยังไม่ได้เลือก หน้ารอจะมีแค่ชื่อกับภาพวาด');
 }
@@ -694,8 +727,12 @@ async function refreshGreeting() {
   const asset = await loadAsset('greeting');
   greetingUrl = asset?.url ?? null;
   const video = $('greetingVideo');
-  if (greetingUrl) video.src = greetingUrl; else video.removeAttribute('src');
-  video.load();
+  const loop = $('idleVideo');
+  for (const v of [video, loop]) {
+    if (greetingUrl) v.src = greetingUrl; else v.removeAttribute('src');
+    v.load();
+  }
+  renderIdleMedia();
   $('greetingClear').hidden = !greetingUrl;
   setText('greetingStatus', asset ? `ใช้อยู่: ${asset.name}` : 'ยังไม่ได้เลือก แขกเริ่มแล้วจะนับ 3-2-1 เลย แนะนำยาว 10–15 วินาที');
 }

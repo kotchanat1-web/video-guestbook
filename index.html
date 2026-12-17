@@ -23,6 +23,7 @@
 
     <section class="screen idle">
       <img id="couplePhoto" alt="" hidden>
+      <video id="idleVideo" playsinline loop preload="auto" hidden></video>
       <div class="invite">
         <p class="names" id="names"></p>
         <p class="date" id="date"></p>
@@ -164,12 +165,15 @@
             <small id="photoStatus"></small>
           </div>
           <div class="file">
-            <span>วิดีโอทักทาย เล่นก่อนอัด</span>
+            <span>วิดีโอทักทายจากบ่าวสาว</span>
             <label class="button">เลือกวิดีโอ<input id="greetingFile" type="file" accept="video/*"></label>
             <button type="button" id="greetingClear">เอาออก</button>
             <small id="greetingStatus"></small>
             <small data-word="greetingTip"></small>
           </div>
+          <label class="check"><input type="checkbox" name="greetingLoop"> เล่นวนที่หน้าแรก แขกแตะแล้วนับถอยหลังอัดเลย
+            <small>ปิดไว้ = เล่นวิดีโอ 1 รอบหลังแขกแตะ แล้วค่อยนับถอยหลัง</small></label>
+          <label class="check"><input type="checkbox" name="greetingSound"> เปิดเสียงวิดีโอตอนเล่นวน</label>
           <label>คุณภาพวิดีโอ
             <select name="quality">
               <option value="high">คมชัด 1080p ราว 39 MB ต่อนาที</option>

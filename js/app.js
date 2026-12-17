@@ -77,6 +77,7 @@ const DEFAULTS = {
   qr: true,     // ขึ้น QR ให้แขกโหลดคลิป เมื่อเชื่อมต่อ Drive แล้ว
   greetingLoop: true,  // วิดีโอทักทายเล่นวนที่หน้าแรก แทนการเล่นหลังแขกแตะ
   greetingSound: true,
+  builtinGreeting: true, // ไม่ได้เลือกวิดีโอเอง ใช้วิดีโอที่ฝังมากับเว็บ
 };
 
 const LOW_SPACE = 1.5e9;
@@ -695,6 +696,7 @@ function fillForm() {
   form.elements.qr.checked = settings.qr;
   form.elements.greetingLoop.checked = settings.greetingLoop;
   form.elements.greetingSound.checked = settings.greetingSound;
+  form.elements.builtinGreeting.checked = settings.builtinGreeting;
 }
 
 form.addEventListener('submit', (e) => e.preventDefault());
@@ -704,6 +706,7 @@ form.addEventListener('input', (e) => {
   settings[name] = type === 'checkbox' ? checked : name === 'maxSeconds' ? Number(value) : name === 'pin' ? value.replace(/\D/g, '') : value;
   saveSettings();
   applySettings();
+  if (name === 'builtinGreeting') refreshGreeting();
   if (name === 'quality' && media.stream) restoreStream(); // เปิดกล้องใหม่ตามความละเอียดที่เลือก
 });
 
@@ -722,9 +725,41 @@ async function refreshPhoto() {
   setText('photoStatus', asset ? `ใช้อยู่: ${asset.name}` : 'ยังไม่ได้เลือก หน้ารอจะมีแค่ชื่อกับภาพวาด');
 }
 
+// วิดีโอทักทายที่ฝังมากับเว็บ เปลี่ยนไฟล์เมื่อไหร่ให้เปลี่ยนชื่อไฟล์ด้วย iPad จะได้โหลดใหม่
+const BUILTIN_GREETING = 'media/greeting-1.mp4';
+let greetingRun = 0;
+
+async function builtinGreeting() {
+  const saved = await db.getValue('builtinGreeting');
+  if (saved?.name === BUILTIN_GREETING) return saved;
+  try {
+    const response = await fetch(BUILTIN_GREETING, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const asset = { name: BUILTIN_GREETING, type: 'video/mp4', data: await response.arrayBuffer() };
+    await db.setValue('builtinGreeting', asset); // เก็บไว้ในเครื่อง วันงานไม่ต้องมีเน็ตก็เล่นได้
+    return asset;
+  } catch {
+    return saved ?? null; // โหลดไม่ได้ ใช้ตัวเก่าที่เคยเก็บไว้ก่อน
+  }
+}
+
 async function refreshGreeting() {
+  const run = ++greetingRun;
+  let asset = await loadAsset('greeting');
+  let source = asset ? 'file' : '';
+  if (!asset && settings.builtinGreeting) {
+    setText('greetingStatus', 'กำลังโหลดวิดีโอทักทายจากเว็บ…');
+    const stored = await builtinGreeting();
+    if (stored) {
+      asset = { url: URL.createObjectURL(new Blob([stored.data], { type: stored.type })), name: stored.name };
+      source = 'web';
+    }
+  }
+  if (run !== greetingRun) { // มีการเปลี่ยนซ้อนระหว่างรอ ให้รอบใหม่ทำแทน
+    if (asset) URL.revokeObjectURL(asset.url);
+    return;
+  }
   if (greetingUrl) URL.revokeObjectURL(greetingUrl);
-  const asset = await loadAsset('greeting');
   greetingUrl = asset?.url ?? null;
   const video = $('greetingVideo');
   const loop = $('idleVideo');
@@ -733,8 +768,12 @@ async function refreshGreeting() {
     v.load();
   }
   renderIdleMedia();
-  $('greetingClear').hidden = !greetingUrl;
-  setText('greetingStatus', asset ? `ใช้อยู่: ${asset.name}` : 'ยังไม่ได้เลือก แขกเริ่มแล้วจะนับ 3-2-1 เลย แนะนำยาว 10–15 วินาที');
+  $('greetingClear').hidden = source !== 'file';
+  setText('greetingStatus',
+    source === 'file' ? `ใช้อยู่: ${asset.name} (เลือกเอง)`
+      : source === 'web' ? 'ใช้วิดีโอทักทายที่อยู่บนเว็บ'
+        : settings.builtinGreeting ? 'โหลดวิดีโอจากเว็บไม่ได้ ต่อเน็ตแล้วเปิดแอปใหม่ หรือเลือกไฟล์เอง'
+          : 'ยังไม่ได้เลือก แขกเริ่มแล้วจะนับ 3-2-1 เลย แนะนำยาว 10–15 วินาที');
 }
 $('greetingVideo').addEventListener('error', () => {
   if (greetingUrl) setText('greetingStatus', 'เปิดวิดีโอนี้ไม่ได้ ลองไฟล์ที่ถ่ายจาก iPhone หรือ .mp4');

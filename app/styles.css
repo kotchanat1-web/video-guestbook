@@ -51,6 +51,7 @@ button { touch-action: manipulation; cursor: pointer; }
 
 #camera { visibility: hidden; }
 [data-state="countdown"] #camera, [data-state="recording"] #camera { visibility: visible; }
+.countdown.with-video > :not(video, .cancel) { display: none; }
 
 .screen {
   position: absolute;

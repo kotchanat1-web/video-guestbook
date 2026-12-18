@@ -655,12 +655,36 @@ async function renderCloud() {
   $('cloudOff').hidden = !settings.cloud;
 }
 
-$('cloudForm').addEventListener('submit', async (e) => {
+$('cloudForm').addEventListener('submit', (e) => {
   e.preventDefault();
+  connectWith($('cloudUrl').value.trim(), $('cloudKey').value.trim());
+});
+
+// ลิงก์ตั้งค่า: ...#connect=<ลิงก์และรหัส> เปิดแล้วเชื่อม Drive ให้เลย
+// อยู่หลัง # จึงไม่ถูกส่งไปที่เซิร์ฟเวอร์ และแอปลบออกจากแถบที่อยู่ทันที
+function readSetupLink(text) {
+  const match = /#connect=([\w-]+)/.exec(text);
+  if (!match) return null;
+  try {
+    const raw = atob(match[1].replace(/-/g, '+').replace(/_/g, '/'));
+    const { u, k } = JSON.parse(new TextDecoder().decode(Uint8Array.from(raw, (c) => c.charCodeAt(0))));
+    return typeof u === 'string' && typeof k === 'string' ? { url: u, key: k } : null;
+  } catch {
+    return null;
+  }
+}
+
+// วางลิงก์ตั้งค่าลงช่องลิงก์ก็ได้ (สำหรับแอปที่เพิ่มไว้หน้าโฮม ซึ่งเปิดลิงก์ตรงๆ ไม่ได้)
+$('cloudUrl').addEventListener('input', () => {
+  const setup = readSetupLink($('cloudUrl').value);
+  if (setup) connectWith(setup.url, setup.key);
+});
+
+async function connectWith(url, key) {
   hideNotice();
-  const button = e.submitter ?? $('cloudForm').querySelector('button');
-  const url = $('cloudUrl').value.trim();
-  const key = $('cloudKey').value.trim();
+  const button = $('cloudForm').querySelector('button');
+  $('cloudUrl').value = url;
+  $('cloudKey').value = key;
   button.disabled = true;
   button.textContent = 'กำลังเชื่อมต่อ';
   try {
@@ -668,14 +692,17 @@ $('cloudForm').addEventListener('submit', async (e) => {
     settings.cloud = { url, key };
     saveSettings();
     connectCloud(settings.cloud);
-    if (free !== null && free < 5e9) showNotice(`เชื่อมต่อแล้ว แต่ Google Drive เหลือแค่ ${gb(free)} อาจไม่พอ`);
+    showNotice(free !== null && free < 5e9
+      ? `เชื่อมต่อ Google Drive แล้ว แต่เหลือที่แค่ ${gb(free)} อาจไม่พอ`
+      : 'เชื่อมต่อ Google Drive แล้ว คลิปจะสำรองขึ้น Drive เอง');
   } catch (error) {
     showNotice(`เชื่อมต่อไม่ได้: ${describe(error)}`);
   }
   button.disabled = false;
   button.textContent = 'เชื่อมต่อ';
+  $('cloudKey').value = '';
   renderCloud();
-});
+}
 
 confirmTwice($('cloudOff'), () => 'แตะอีกครั้งเพื่อหยุดสำรอง', () => {
   settings.cloud = null;
@@ -1021,6 +1048,10 @@ async function start() {
     },
   });
   connectCloud(settings.cloud);
+
+  const setup = readSetupLink(location.hash);
+  if (location.hash.startsWith('#connect=')) history.replaceState(null, '', location.pathname + location.search);
+  if (setup) await connectWith(setup.url, setup.key);
 }
 start();
 

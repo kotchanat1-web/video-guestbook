@@ -539,6 +539,7 @@ async function keepAwake() {
 
 async function openBooth() {
   document.activeElement?.blur();
+  sessionStorage.removeItem('stayStaff');
   hideNotice();
   // ทั้งสองอย่างนี้ต้องเริ่มในจังหวะที่แตะจอ ก่อน await ใดๆ
   const audioReady = unlockAudio();
@@ -570,6 +571,7 @@ async function closeBooth() {
   clearTimeout(problemTimer);
   clearTimeout(thanksTimer);
   $('greetingVideo').pause();
+  sessionStorage.setItem('stayStaff', '1'); // รีเฟรชระหว่างตั้งค่า ยังอยู่หน้าทีมงาน
   setState('staff');
   wakeLock?.release().catch(() => {});
   wakeLock = null;
@@ -1126,20 +1128,24 @@ async function start() {
   // ลิงก์ให้ญาติลองอัด: ...#connect=...&booth เชื่อม Drive แล้วเข้าหน้าบูธเลย
   const setup = readSetupLink(location.hash);
   const toBooth = /[#&]booth\b/.test(location.hash);
-  if (setup && toBooth && IN_APP_BROWSER) {
+  // เปิดเว็บเมื่อไหร่ก็เข้าหน้าบูธเลย ยกเว้นทีมงานเพิ่งออกจากบูธมาตั้งค่า (จำไว้เฉพาะแท็บนี้)
+  // และลิงก์เชื่อม Drive ที่ไม่มี &booth ซึ่งใช้ตั้งค่า iPad ตู้ในงาน
+  const autoBooth = setup ? toBooth : !sessionStorage.getItem('stayStaff');
+  if (autoBooth && IN_APP_BROWSER) {
     // แอปแชตใช้กล้องไม่ได้ ไม่แตะลิงก์ไว้ เปิดต่อใน Safari หรือ Chrome แล้วจะยังมีรหัสครบ
     showNotice('เปิดอยู่ในแอปแชต ซึ่งใช้กล้องไม่ได้ กดเมนู ⋯ หรือไอคอนเข็มทิศ แล้วเลือก "เปิดใน Safari" หรือ "เปิดในเบราว์เซอร์"');
     return;
   }
   if (location.hash.startsWith('#connect=')) history.replaceState(null, '', location.pathname + location.search);
   if (setup) await connectWith(setup.url, setup.key);
-  if (setup && toBooth) enterBoothFromLink();
+  if (setup && toBooth) sessionStorage.setItem('relative', '1');
+  if (autoBooth) enterBoothFromLink();
 }
 
 // เข้าหน้าบูธทันที แล้วขึ้นการ์ด "มีจดหมายจากบ่าวสาว" ทับไว้
 // เบราว์เซอร์ให้เปิดเสียงและกล้องได้เฉพาะตอนแตะ การ์ดนี้จึงเป็นการแตะครั้งเดียวที่ได้ทั้งหมด
 function enterBoothFromLink() {
-  fromLink = true;
+  fromLink = sessionStorage.getItem('relative') === '1'; // ญาติที่เปิดจากลิงก์ รีเฟรชแล้วก็ยังนับ
   hideNotice();
   unlockAudio();
   navigator.storage?.persist?.();

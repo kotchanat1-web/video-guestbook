@@ -117,7 +117,10 @@
     </section>
 
     <!-- ลิงก์ให้ญาติ: แตะครั้งเดียวเปิดเสียง กล้อง และไมค์พร้อมกัน (เบราว์เซอร์ต้องให้แตะก่อน) -->
-    <button id="welcome" class="welcome" type="button" hidden>
+    <div id="welcome" class="welcome" hidden>
+     <div class="welcome-card">
+      <button id="welcomeClose" class="welcome-close" type="button" aria-label="ปิด">✕</button>
+      <button id="welcomeOpen" class="welcome-open" type="button">
       <svg class="envelope" viewBox="0 0 200 140" aria-hidden="true">
         <rect class="env-body" x="6" y="22" width="188" height="112" rx="10"/>
         <path class="env-fold" d="M6 128 82 72M194 128 118 72"/>
@@ -127,7 +130,9 @@
       <span class="welcome-title">มีจดหมายจากบ่าวสาว</span>
       <span class="welcome-tap">แตะเพื่อเปิด ♥</span>
       <span class="welcome-note">จะขอใช้กล้องและไมค์ สำหรับอัดคำอวยพร</span>
-    </button>
+      </button>
+     </div>
+    </div>
 
     <!-- ทีมงาน: กดมุมขวาบนค้าง 3 วินาที -->
     <button id="staffCorner" type="button" aria-label="เมนูทีมงาน กดค้าง 3 วินาที"></button>
@@ -230,6 +235,8 @@
             </select>
           </label>
           <label class="check"><input type="checkbox" name="touch"> แสดงปุ่มแตะบนจอ เผื่อสวิตช์มีปัญหา</label>
+          <label class="check"><input type="checkbox" name="boothMode"> โหมดตู้ในงาน (อัตโนมัติ)
+            <small>อัดเสร็จกลับหน้าแรกทันที แขกคนต่อไปอัดต่อได้เลย คลิปส่งขึ้น Drive อยู่เบื้องหลัง ไม่ขึ้น QR และไม่ต้องรอส่ง</small></label>
           <label class="check"><input type="checkbox" name="qr"> หลังอัด ขึ้น QR ให้แขกโหลดคลิปของตัวเอง
             <small id="qrNeeds">ต้องเชื่อมต่อ Google Drive และบูธต้องมีเน็ต</small></label>
           <label>รหัสเข้าเมนูทีมงาน (ตัวเลข เว้นว่างได้)

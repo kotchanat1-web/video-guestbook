@@ -75,6 +75,7 @@ const DEFAULTS = {
   hook: null,
   cloud: null, // { url, key } ของสคริปต์ Google Drive
   qr: true,     // ขึ้น QR ให้แขกโหลดคลิป เมื่อเชื่อมต่อ Drive แล้ว
+  boothMode: false, // ตู้ในงาน: อัดเสร็จกลับหน้าแรกทันที ส่งขึ้น Drive เบื้องหลัง (ทีมงานเปิดเอง)
   greetingLoop: true,  // วิดีโอทักทายเล่นวนที่หน้าแรก แทนการเล่นหลังแขกแตะ
   greetingSound: true,
   builtinGreeting: true, // ไม่ได้เลือกวิดีโอเอง ใช้วิดีโอที่ฝังมากับเว็บ
@@ -298,8 +299,9 @@ async function finishRecording(failure) {
   }
   checkSilence(current);
   setText('thanksHint', hook.lifted || settings.device !== 'phone' ? word('putBack') : '');
-  const qr = settings.qr && settings.cloud && showQr(current.uid);
-  showLetter(settings.cloud ? current.uid : '');
+  const quick = settings.boothMode && !fromLink; // โหมดตู้ในงาน: ไม่ขึ้น QR ไม่รอส่ง
+  const qr = !quick && settings.qr && settings.cloud && showQr(current.uid);
+  showLetter(!quick && settings.cloud ? current.uid : '');
   setState('thanks');
   if (hook.lifted) beep(660, 0.25);
   // ถ้าหูยังยกอยู่ ให้รอจนวาง ไม่อย่างนั้นจะกลับหน้ารอทั้งที่หูยังไม่เข้าที่
@@ -309,7 +311,7 @@ async function finishRecording(failure) {
     if (hook.lifted || holdForLetter(thanksAt)) thanksTimer = setTimeout(leave, 2000);
     else goIdle();
   };
-  thanksTimer = setTimeout(leave, qr ? QR_SECONDS * 1000 : 5000);
+  thanksTimer = setTimeout(leave, qr ? QR_SECONDS * 1000 : quick ? 2500 : 5000);
 }
 
 /* ---------- จดหมายรัก: แถบส่งคลิปขึ้น Drive บนหน้าขอบคุณ ---------- */
@@ -800,7 +802,8 @@ function applySettings() {
   form.elements.touch.closest('label').hidden = settings.device !== 'phone';
   $('hookRow').hidden = settings.device === 'touch';
   hook.config = settings.device === 'touch' ? null : settings.hook;
-  cloud.share = settings.qr;
+  cloud.share = settings.qr && !settings.boothMode; // ไม่มี QR ก็ไม่ต้องเปิดลิงก์ให้ใครดู
+  form.elements.qr.disabled = settings.boothMode; // โหมดตู้ในงานไม่ขึ้น QR อยู่แล้ว
   renderIdleMedia();
   renderHook();
 }
@@ -809,6 +812,7 @@ function fillForm() {
   for (const name of ['device', 'names', 'date', 'questions', 'quality', 'maxSeconds', 'pin']) form.elements[name].value = settings[name];
   form.elements.touch.checked = settings.touch;
   form.elements.qr.checked = settings.qr;
+  form.elements.boothMode.checked = settings.boothMode;
   form.elements.greetingLoop.checked = settings.greetingLoop;
   form.elements.greetingSound.checked = settings.greetingSound;
   form.elements.builtinGreeting.checked = settings.builtinGreeting;
@@ -1148,10 +1152,12 @@ function enterBoothFromLink() {
   $('welcome').hidden = false; // แตะการ์ดนี้ครั้งเดียว ได้ทั้งเสียงวิดีโอ กล้อง และไมค์
 }
 
-$('welcome').addEventListener('click', () => {
+$('welcomeOpen').addEventListener('click', () => {
   $('welcome').hidden = true;
   openBooth(); // อยู่ในจังหวะแตะ เบราว์เซอร์จึงยอมเปิดเสียงและถามสิทธิ์กล้องกับไมค์
 });
+// ปิดป๊อปอัปได้ ยังอยู่หน้าบูธ แตะหัวใจแล้วจะขอกล้องและไมค์ตอนนั้น
+$('welcomeClose').addEventListener('click', () => { $('welcome').hidden = true; });
 
 
 // แตะครั้งแรกปลดล็อกเสียง สำหรับบูธที่เปิดเองจากลิงก์ วิดีโอหน้าแรกจะได้มีเสียงในรอบถัดไป

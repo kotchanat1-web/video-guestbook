@@ -17,10 +17,13 @@ let notify = () => {};
 let running = false;
 let again = false;
 let wake = () => {};
+let mayRun = () => true;  // แอปบอกว่าตอนนี้ส่งได้ไหม (โหมดตู้: ส่งเฉพาะตอนว่าง)
+let resume = () => {};
 
 export function setupCloud(options) {
   nameOf = options.nameOf;
   notify = options.onChange;
+  mayRun = options.mayRun ?? mayRun;
   window.addEventListener('online', syncNow);
 }
 
@@ -28,6 +31,19 @@ export function connectCloud(next) {
   config = next;
   set('off', '');
   if (config) syncNow();
+}
+
+// ปลุกคิวที่พักรอช่วงว่างอยู่ ให้เช็กอีกรอบทันที
+export function resumeCloud() {
+  resume();
+}
+
+// พักไว้จนกว่าแอปจะว่าง ส่งต่อจากจุดเดิมได้ Drive จำส่วนที่รับแล้วไว้
+async function waitTurn() {
+  while (config && !mayRun()) {
+    if (cloud.state !== 'paused') set('paused');
+    await Promise.race([wait(30_000), new Promise((resolve) => { resume = resolve; })]);
+  }
 }
 
 function set(state, error = cloud.error) {
@@ -90,6 +106,10 @@ async function upload(target, clip) {
 
   let status = await start();
   while (!status.done) {
+    if (!mayRun()) {
+      await waitTurn();
+      set('sending');
+    }
     if (config !== target) return;
     cloud.progress = status.offset / blob.size;
     notify();
@@ -128,6 +148,10 @@ export async function syncNow() {
           set('done', '');
           if (again) continue;
           break;
+        }
+        if (!mayRun()) {
+          await waitTurn();
+          continue; // ดูคิวใหม่ ระหว่างพักอาจมีคลิปเพิ่ม
         }
         cloud.progress = 0;
         set('sending');

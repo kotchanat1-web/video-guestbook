@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { HookSwitch } from './hook.js';
-import { cloud, setupCloud, connectCloud, testCloud, syncNow, shareLink } from './cloud.js';
+import { cloud, setupCloud, connectCloud, testCloud, syncNow, shareLink, resumeCloud } from './cloud.js';
 import { qrSvg } from './qr.js';
 import {
   media, unlockAudio, beep, wait, openStream, closeStream, streamIsLive,
@@ -112,8 +112,22 @@ let wakeLock = null;
 
 const hook = new HookSwitch({ onLift: handleLift, onHang: handleHang });
 
+// โหมดตู้ในงาน: ส่งขึ้น Drive เฉพาะตอนว่าง (หน้าแรกนิ่งเกินนี้ หรืออยู่หน้าทีมงาน)
+// ไม่แย่งเน็ตและเครื่องตอนแขกกำลังอัด
+const QUIET_MS = 20_000;
+let quietSince = 0;
+let quietTimer = 0;
+const cloudMayRun = () => !settings.boothMode || state === 'staff'
+  || (state === 'idle' && performance.now() - quietSince >= QUIET_MS);
+
 function setState(next) {
   if (next === 'staff' && updateReady) { location.reload(); return; }
+  if (next === 'idle' && state !== 'idle') {
+    quietSince = performance.now();
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(resumeCloud, QUIET_MS + 200);
+  }
+  if (next === 'staff') setTimeout(resumeCloud);
   state = next;
   document.body.dataset.state = next;
   if (next === 'idle') playIdleVideo();
@@ -721,6 +735,7 @@ async function renderCloud() {
   const text = !settings.cloud ? 'ยังไม่ได้เชื่อมต่อ คลิปมีอยู่ใน iPad เครื่องเดียว'
     : cloud.state === 'sending' ? `${count} กำลังส่ง ${Math.round(cloud.progress * 100)}%`
       : cloud.state === 'waiting' ? `${count} จะลองใหม่เอง: ${cloud.error}`
+        : cloud.state === 'paused' ? `${count} รอช่วงว่างค่อยส่ง`
         : count;
   document.querySelectorAll('[data-cloud-status]').forEach((el) => { el.textContent = text; });
   $('qrNeeds').hidden = Boolean(settings.cloud);
@@ -830,6 +845,7 @@ form.addEventListener('input', (e) => {
   saveSettings();
   applySettings();
   if (name === 'builtinGreeting') refreshGreeting();
+  if (name === 'boothMode') resumeCloud();
   if (name === 'quality' && media.stream) restoreStream(); // เปิดกล้องใหม่ตามความละเอียดที่เลือก
 });
 
@@ -1117,6 +1133,7 @@ async function start() {
   let lastState = '';
   setupCloud({
     nameOf: fileName,
+    mayRun: cloudMayRun,
     onChange: async () => {
       renderCloud();
       renderQrStatus();

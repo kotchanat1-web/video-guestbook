@@ -25,7 +25,7 @@
     <section class="screen idle">
       <div class="frame">
         <img id="couplePhoto" alt="" hidden>
-        <video id="idleVideo" playsinline loop preload="auto" hidden></video>
+        <video id="idleVideo" playsinline loop preload="auto" poster="media/greeting-3.jpg" hidden></video>
       </div>
       <div class="invite">
         <p class="names" id="names"></p>
@@ -189,6 +189,7 @@
 
     <section class="tab" id="tab-settings" hidden>
       <form id="settingsForm" autocomplete="off">
+        <p id="savedTip" class="saved-tip" role="status" hidden>บันทึกแล้ว ✓</p>
         <div class="column">
           <label>แขกใช้อะไรพูด
             <select name="device">

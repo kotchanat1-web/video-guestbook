@@ -839,16 +839,26 @@ function fillForm() {
 }
 
 form.addEventListener('submit', (e) => e.preventDefault());
-form.addEventListener('input', (e) => {
+// บันทึกทันทีที่เปลี่ยน ไม่ต้องกดปุ่มบันทึก
+// ฟังทั้ง input และ change เพราะ Safari บางรุ่นไม่ส่ง input ตอนติ๊กช่องสี่เหลี่ยม
+let savedTipTimer = 0;
+const onSettingChange = (e) => {
   const { name, type, value, checked } = e.target;
-  if (!name) return;
-  settings[name] = type === 'checkbox' ? checked : name === 'maxSeconds' ? Number(value) : name === 'pin' ? value.replace(/\D/g, '') : value;
+  if (!name || !(name in DEFAULTS) || e.target.disabled) return;
+  const next = type === 'checkbox' ? checked : name === 'maxSeconds' ? Number(value) : name === 'pin' ? value.replace(/\D/g, '') : value;
+  if (settings[name] === next) return; // input กับ change มาคู่กัน ทำครั้งเดียวพอ
+  settings[name] = next;
   saveSettings();
+  $('savedTip').hidden = false;
+  clearTimeout(savedTipTimer);
+  savedTipTimer = setTimeout(() => { $('savedTip').hidden = true; }, 1800);
   applySettings();
   if (name === 'builtinGreeting') refreshGreeting();
   if (name === 'boothMode') resumeCloud();
   if (name === 'quality' && media.stream) restoreStream(); // เปิดกล้องใหม่ตามความละเอียดที่เลือก
-});
+};
+form.addEventListener('input', onSettingChange);
+form.addEventListener('change', onSettingChange);
 
 async function loadAsset(key) {
   const asset = await db.getValue(key);
@@ -874,24 +884,43 @@ let countdownUrl = null;
 
 const builtinGreeting = () => builtinVideo(BUILTIN_GREETING, 'builtinGreeting');
 
+// คืน { url, name } ที่ใส่ใน <video> ได้เลย
+// มีในเครื่องแล้ว: เล่นจากในเครื่อง (ไม่ต้องมีเน็ต)
+// ยังไม่มี: เล่นจากเว็บไปก่อน เริ่มเล่นได้ทันทีไม่ต้องรอโหลดครบ แล้วเก็บลงเครื่องอยู่เบื้องหลัง
+const storing = {};
 async function builtinVideo(path, key) {
   const saved = await db.getValue(key);
-  if (saved?.name === path) return saved;
+  const local = (asset) => ({ url: URL.createObjectURL(new Blob([asset.data], { type: asset.type })), name: asset.name });
+  if (saved?.name === path) return local(saved);
+  // ให้วิดีโอบนจอได้เน็ตก่อน แล้วค่อยเก็บลงเครื่อง (โหลดพร้อมกัน เบราว์เซอร์จะให้วิดีโอรอ)
+  storing[key] ??= afterVideoReady().then(() => storeBuiltin(path, key)).finally(() => { delete storing[key]; });
+  if (navigator.onLine === false) return saved ? local(saved) : null; // ไม่มีเน็ต ใช้ตัวเก่าที่เคยเก็บไว้
+  return { url: path, name: path };
+}
+
+function afterVideoReady() {
+  return new Promise((resolve) => {
+    const video = $('idleVideo');
+    if (video.readyState >= 4) return resolve();
+    video.addEventListener('canplaythrough', resolve, { once: true });
+    setTimeout(resolve, 60_000); // วิดีโอไม่ได้เล่น (เช่น ปิดวนวิดีโอไว้) ก็เก็บอยู่ดี
+  });
+}
+
+async function storeBuiltin(path, key) {
   try {
-    const response = await fetch(path, { cache: 'no-store' });
+    const response = await fetch(`${path}?keep`, { cache: 'no-store' }); // คนละ URL กับที่วิดีโอใช้ ไม่ต้องรอคิวกัน
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const asset = { name: path, type: 'video/mp4', data: await response.arrayBuffer() };
-    await db.setValue(key, asset); // เก็บไว้ในเครื่อง วันงานไม่ต้องมีเน็ตก็เล่นได้
-    return asset;
+    await db.setValue(key, { name: path, type: 'video/mp4', data: await response.arrayBuffer() });
   } catch {
-    return saved ?? null; // โหลดไม่ได้ ใช้ตัวเก่าที่เคยเก็บไว้ก่อน
+    // ไม่เป็นไร เปิดแอปครั้งหน้าจะลองเก็บใหม่
   }
 }
 
 async function refreshCountdown() {
   const stored = await builtinVideo(BUILTIN_COUNTDOWN, 'builtinCountdown');
   if (!stored) return;
-  countdownUrl = URL.createObjectURL(new Blob([stored.data], { type: stored.type }));
+  countdownUrl = stored.url;
   $('countdownVideo').src = countdownUrl;
   $('countdownVideo').load();
 }
@@ -904,7 +933,7 @@ async function refreshGreeting() {
     setText('greetingStatus', 'กำลังโหลดวิดีโอทักทายจากเว็บ…');
     const stored = await builtinGreeting();
     if (stored) {
-      asset = { url: URL.createObjectURL(new Blob([stored.data], { type: stored.type })), name: stored.name };
+      asset = stored;
       source = 'web';
     }
   }
@@ -916,6 +945,8 @@ async function refreshGreeting() {
   greetingUrl = asset?.url ?? null;
   const video = $('greetingVideo');
   const loop = $('idleVideo');
+  // วนวิดีโอบนหน้าแรกอยู่แล้ว ตัวเล่นตอนแตะไม่ต้องโหลดล่วงหน้า ไม่แย่งเน็ตกัน
+  video.preload = idleLoop() ? 'none' : 'auto';
   for (const v of [video, loop]) {
     if (greetingUrl) v.src = greetingUrl; else v.removeAttribute('src');
     v.load();

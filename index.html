@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="สมุดอวยพร">
-  <meta name="theme-color" content="#143c33">
+  <meta name="theme-color" content="#edebe5">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -22,11 +22,12 @@
     <video id="camera" class="fill mirrored" playsinline muted></video>
 
     <section class="screen idle">
-      <img id="couplePhoto" alt="" hidden>
-      <video id="idleVideo" playsinline loop preload="auto" hidden></video>
+      <div class="frame">
+        <img id="couplePhoto" alt="" hidden>
+        <video id="idleVideo" playsinline loop preload="auto" hidden></video>
+      </div>
       <div class="invite">
         <p class="names" id="names"></p>
-        <p class="date" id="date"></p>
         <svg class="phone" viewBox="0 0 240 150" aria-hidden="true">
           <g class="handset">
             <path d="M22 62c-7-19 3-34 22-40 50-15 102-15 152 0 19 6 29 21 22 40-3 8-10 11-18 9l-27-6c-7-2-11-7-11-14V41c-28-6-56-6-84 0v10c0 7-4 12-11 14l-27 6c-8 2-15-1-18-9z"/>
@@ -39,8 +40,19 @@
           <path class="grille" d="M60 14v84M41 22v68M79 22v68M24 46h72M24 68h72"/>
           <path class="stand" d="M8 62v10a52 52 0 0 0 104 0V62M60 124v54M28 180h64"/>
         </svg>
-        <h1 data-word="invite"></h1>
-        <button id="touchStart" class="guest-button" type="button" data-word="start"></button>
+        <h1><svg class="wave" viewBox="0 0 40 32" aria-hidden="true"><path d="M2 12v8M8 8v16M14 3v26M20 9v14M26 5v22M32 11v10M38 14v4"/></svg><span data-word="invite"></span><svg class="wave" viewBox="0 0 40 32" aria-hidden="true"><path d="M2 12v8M8 8v16M14 3v26M20 9v14M26 5v22M32 11v10M38 14v4"/></svg></h1>
+        <button id="touchStart" class="heart-button" type="button">
+          <svg viewBox="0 0 200 180" aria-hidden="true">
+            <defs><linearGradient id="heartFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#b3262a"/><stop offset="1" stop-color="#7a1216"/></linearGradient></defs>
+            <path class="heart" d="M100 172C56 136 6 104 6 56 6 26 30 6 57 6c19 0 34 10 43 25 9-15 24-25 43-25 27 0 51 20 51 50 0 48-50 80-94 116z"/>
+            <path class="heart-inner" d="M100 150C64 120 26 96 26 60c0-21 16-36 34-36 16 0 30 10 40 28 10-18 24-28 40-28 18 0 34 15 34 36 0 36-38 60-74 90z"/>
+            <g class="mic-icon"><rect x="86" y="44" width="28" height="56" rx="14"/>
+              <path d="M72 82a28 28 0 0 0 56 0M100 110v16M86 128h28"/></g>
+          </svg>
+          <span class="label" data-word="start"></span>
+        </button>
+        <p class="date" id="date"></p>
         <p id="idleWarning" class="idle-warning" hidden></p>
       </div>
     </section>
@@ -153,7 +165,7 @@
               <option value="phone">หูโทรศัพท์ ยกหูแล้วอัด</option>
             </select>
           </label>
-          <label>ชื่อบ่าวสาว <input name="names" maxlength="60" placeholder="เช่น แพร &amp; ต้น"></label>
+          <label>ข้อความใต้วิดีโอ (ชื่อบ่าวสาวหรือคำโปรย) <input name="names" maxlength="60" placeholder="เช่น Let’s Celebrate Love!"></label>
           <label>วันงานหรือข้อความใต้ชื่อ <input name="date" maxlength="60" placeholder="เช่น 14 กุมภาพันธ์ 2570"></label>
           <label>คำถามชวนพูด บรรทัดละ 1 ข้อ <textarea name="questions" rows="6"></textarea></label>
         </div>

@@ -30,8 +30,8 @@ const WORDS = {
     greetingTip: 'เสียงจะออกที่หูโทรศัพท์',
   },
   mic: {
-    invite: 'ฝากคำอวยพรให้บ่าวสาว',
-    start: 'แตะเพื่อเริ่ม',
+    invite: 'กดเพื่ออัดเสียง',
+    start: 'แตะหัวใจเพื่อเริ่ม',
     listen: 'บ่าวสาวมีอะไรจะบอก',
     ready: 'หยิบไมค์ มองกล้อง แล้วเตรียมพูด',
     finish: 'ถือไมค์ใกล้ปาก พูดจบแล้วแตะปุ่มด้านบน',
@@ -675,7 +675,7 @@ function saveSettings() {
 }
 
 function applySettings() {
-  setText('names', settings.names || 'ยินดีต้อนรับ');
+  setText('names', settings.names || 'Let’s Celebrate Love!');
   setText('date', settings.date);
   media.quality = settings.quality;
   document.body.dataset.device = settings.device;
@@ -726,7 +726,7 @@ async function refreshPhoto() {
 }
 
 // วิดีโอทักทายที่ฝังมากับเว็บ เปลี่ยนไฟล์เมื่อไหร่ให้เปลี่ยนชื่อไฟล์ด้วย iPad จะได้โหลดใหม่
-const BUILTIN_GREETING = 'media/greeting-1.mp4';
+const BUILTIN_GREETING = 'media/greeting-2.mp4';
 let greetingRun = 0;
 
 async function builtinGreeting() {

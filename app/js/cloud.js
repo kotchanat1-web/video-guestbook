@@ -85,6 +85,7 @@ async function upload(target, clip) {
   if (blob.size === 0) throw new Error('อ่านคลิปจาก iPad ไม่ได้');
   const info = { uid, size: blob.size, share: cloud.share };
   cloud.uid = uid;
+  cloud.size = blob.size;
   const start = () => call(target, { action: 'start', ...info, name: nameOf(clip), type: clip.type });
 
   let status = await start();

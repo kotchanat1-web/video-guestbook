@@ -175,6 +175,17 @@ body:not([data-device="phone"]) #touchStop { background: var(--red-dark); border
 .remaining { font-variant-numeric: tabular-nums; min-width: 3em; text-align: right; }
 .record-bar.ending { font-size: clamp(1.6rem, 5vmin, 3rem); }
 
+.welcome {
+  position: fixed; inset: 0; z-index: 5; border: 0; width: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.4vmin;
+  background: var(--green); color: var(--pink); text-align: center;
+  padding: max(4vmin, env(safe-area-inset-top)) 6vmin max(4vmin, env(safe-area-inset-bottom));
+}
+.welcome .envelope { width: min(44vmin, 300px); }
+.welcome-title { font-family: var(--display); font-size: clamp(2rem, 7vmin, 4.4rem); line-height: 1.2; }
+.welcome-tap { margin-top: 1vmin; padding: 0.5em 1.6em; border-radius: 999px; background: var(--red-dark); color: var(--white); font-size: clamp(1.4rem, 4.6vmin, 2.6rem); font-weight: 700; animation: beat 2.4s ease-in-out infinite; }
+.welcome-note { color: var(--pink-soft); font-size: clamp(1rem, 2.8vmin, 1.5rem); }
+@media (prefers-reduced-motion: reduce) { .welcome-tap { animation: none; } }
 .thanks { overflow-y: auto; justify-content: safe center; }
 .thanks > div:first-child { width: 100%; display: flex; flex-direction: column; align-items: center; }
 .thanks:has(#letterCard:not([hidden])) h1 { font-size: clamp(1.6rem, 5vmin, 3rem); }

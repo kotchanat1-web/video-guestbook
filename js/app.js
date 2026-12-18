@@ -93,6 +93,8 @@ let questionIndex = 0;
 let greetingUrl = null;
 let photoUrl = null;
 let thanksTimer = 0;
+// เบราว์เซอร์ในแอปแชต (LINE, Messenger, IG) มักใช้กล้องไม่ได้
+const IN_APP_BROWSER = /\bLine\/|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|KAKAOTALK/i.test(navigator.userAgent);
 let updateReady = false; // มีแอปเวอร์ชันใหม่รออยู่
 let qrUid = '';       // คลิปที่ QR บนจอชี้ไป
 let qrUntil = 0;
@@ -1056,9 +1058,19 @@ async function start() {
   // ลิงก์ให้ญาติลองอัด: ...#connect=...&booth เชื่อม Drive แล้วเข้าหน้าบูธเลย
   const setup = readSetupLink(location.hash);
   const toBooth = /[#&]booth\b/.test(location.hash);
+  if (setup && toBooth && IN_APP_BROWSER) {
+    // แอปแชตใช้กล้องไม่ได้ ไม่แตะลิงก์ไว้ เปิดต่อใน Safari หรือ Chrome แล้วจะยังมีรหัสครบ
+    showNotice('เปิดอยู่ในแอปแชต ซึ่งใช้กล้องไม่ได้ กดเมนู ⋯ หรือไอคอนเข็มทิศ แล้วเลือก "เปิดใน Safari" หรือ "เปิดในเบราว์เซอร์"');
+    return;
+  }
   if (location.hash.startsWith('#connect=')) history.replaceState(null, '', location.pathname + location.search);
-  if (setup && (await connectWith(setup.url, setup.key)) && toBooth) await openBooth();
+  if (setup) await connectWith(setup.url, setup.key);
+  if (setup && toBooth) {
+    await openBooth();
+    if (state === 'staff') showNotice(`${$('notice').hidden ? '' : $('notice').textContent + ' · '}แตะ "เปิดบูธ" มุมขวาบน แล้วอนุญาตกล้องและไมค์`);
+  }
 }
+
 
 // แตะครั้งแรกปลดล็อกเสียง สำหรับบูธที่เปิดเองจากลิงก์ วิดีโอหน้าแรกจะได้มีเสียงในรอบถัดไป
 document.addEventListener('pointerdown', () => {

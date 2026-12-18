@@ -93,6 +93,7 @@ let questionIndex = 0;
 let greetingUrl = null;
 let photoUrl = null;
 let thanksTimer = 0;
+let updateReady = false; // มีแอปเวอร์ชันใหม่รออยู่
 let qrUid = '';       // คลิปที่ QR บนจอชี้ไป
 let qrUntil = 0;
 let problemTimer = 0;
@@ -108,6 +109,7 @@ let wakeLock = null;
 const hook = new HookSwitch({ onLift: handleLift, onHang: handleHang });
 
 function setState(next) {
+  if (next === 'staff' && updateReady) { location.reload(); return; }
   state = next;
   document.body.dataset.state = next;
   if (next === 'idle') playIdleVideo();
@@ -1027,5 +1029,12 @@ window.addEventListener('pagehide', closeStream);
 // บน localhost ไม่เปิดแคช เพื่อให้แก้โค้ดแล้วเห็นผลทันที (เติม ?sw เพื่อลองออฟไลน์)
 const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 if ('serviceWorker' in navigator && (!isLocal || location.search.includes('sw'))) {
-  navigator.serviceWorker.register('sw.js');
+  // มีเวอร์ชันใหม่: เปลี่ยนทันทีถ้าอยู่หน้าทีมงาน ถ้ากำลังเปิดบูธอยู่ รอปิดบูธก่อน แขกจะได้ไม่สะดุด
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return; // เปิดครั้งแรก ไม่ต้องโหลดซ้ำ
+    if (state === 'staff') location.reload();
+    else updateReady = true;
+  });
+  navigator.serviceWorker.register('sw.js').then((reg) => reg.update()).catch(() => {});
 }

@@ -1,6 +1,6 @@
 // เก็บตัวแอปไว้ในเครื่อง ให้เปิดได้โดยไม่ต้องมีเน็ต
 // แก้ไฟล์ใดก็ตามในแอปแล้ว ต้องเปลี่ยนเลขเวอร์ชันนี้ด้วย iPad ถึงจะโหลดของใหม่
-const VERSION = 'guestbook-v9';
+const VERSION = 'guestbook-v10';
 const FILES = [
   './', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/cloud.js', 'js/db.js', 'js/hook.js', 'js/media.js', 'js/qr.js',
@@ -9,7 +9,8 @@ const FILES = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(VERSION)
-    .then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
+    .then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
+    .then(() => self.skipWaiting())); // ไม่ต้องรอปิดทุกแท็บ เปิดใหม่หรือรีเฟรชก็ได้ของใหม่เลย
 });
 
 self.addEventListener('activate', (event) => {

@@ -748,10 +748,11 @@ $('cloudForm').addEventListener('submit', (e) => {
   connectWith($('cloudUrl').value.trim(), $('cloudKey').value.trim());
 });
 
-// ลิงก์ตั้งค่า: ...#connect=<ลิงก์และรหัส> เปิดแล้วเชื่อม Drive ให้เลย
+// ลิงก์ตั้งค่า: ...#connect=<ลิงก์และรหัส> หรือ ...?connect=<...> เปิดแล้วเชื่อม Drive ให้เลย
+// แบบ ? มีไว้เพราะ LINE ตัดส่วนหลัง # ทิ้งตอนเด้งไปเปิดเบราว์เซอร์
 // อยู่หลัง # จึงไม่ถูกส่งไปที่เซิร์ฟเวอร์ และแอปลบออกจากแถบที่อยู่ทันที
 function readSetupLink(text) {
-  const match = /#connect=([\w-]+)/.exec(text);
+  const match = /[#?&]connect=([\w-]+)/.exec(text);
   if (!match) return null;
   try {
     const raw = atob(match[1].replace(/-/g, '+').replace(/_/g, '/'));
@@ -1145,8 +1146,9 @@ async function start() {
   connectCloud(settings.cloud);
 
   // ลิงก์ให้ญาติลองอัด: ...#connect=...&booth เชื่อม Drive แล้วเข้าหน้าบูธเลย
-  const setup = readSetupLink(location.hash);
-  const toBooth = /[#&]booth\b/.test(location.hash);
+  const linkText = location.search + location.hash;
+  const setup = readSetupLink(linkText);
+  const toBooth = /[#?&]booth\b/.test(linkText);
   // เปิดเว็บเมื่อไหร่ก็เข้าหน้าบูธเลย ยกเว้นทีมงานเพิ่งออกจากบูธมาตั้งค่า (จำไว้เฉพาะแท็บนี้)
   // และลิงก์เชื่อม Drive ที่ไม่มี &booth ซึ่งใช้ตั้งค่า iPad ตู้ในงาน
   const autoBooth = setup ? toBooth : !sessionStorage.getItem('stayStaff');
@@ -1155,7 +1157,7 @@ async function start() {
     showNotice('เปิดอยู่ในแอปแชต ซึ่งใช้กล้องไม่ได้ กดเมนู ⋯ หรือไอคอนเข็มทิศ แล้วเลือก "เปิดใน Safari" หรือ "เปิดในเบราว์เซอร์"');
     return;
   }
-  if (location.hash.startsWith('#connect=')) history.replaceState(null, '', location.pathname + location.search);
+  if (setup) history.replaceState(null, '', location.pathname); // ลบรหัสออกจากแถบที่อยู่และประวัติ
   if (setup) {
     // จำการเชื่อมต่อไว้ก่อนเลย เน็ตช้าหรือหลุดตอนเปิดลิงก์ คิวจะส่งเองเมื่อกลับมา
     settings.cloud = { url: setup.url, key: setup.key };

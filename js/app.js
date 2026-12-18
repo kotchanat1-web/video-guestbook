@@ -185,24 +185,39 @@ async function runSession() {
 
   setText('count', '3');
   setState('countdown');
-  for (const n of [3, 2, 1]) {
-    setText('count', n);
-    await wait(1000);
-    if (!active()) return;
+  if (!(await playCountdownVideo(active))) {
+    for (const n of [3, 2, 1]) {
+      setText('count', n);
+      await wait(1000);
+      if (!active()) return;
+    }
   }
+  if (!active()) return;
   await beep();
   if (!active()) return;
 
   await record(question, active);
 }
 
-async function playGreeting(active) {
-  const video = $('greetingVideo');
+// หน้าเตรียมตัวแบบวิดีโอ (เตรียมตัว 3-2-1 go!) เล่นไม่ได้ก็กลับไปใช้ตัวเลขนับเอง
+async function playCountdownVideo(active) {
+  const video = $('countdownVideo');
+  const screen = document.querySelector('.countdown');
+  if (!countdownUrl) return false;
+  screen.classList.add('with-video');
+  video.hidden = false;
+  const played = await playGreeting(active, video);
+  video.hidden = true;
+  screen.classList.remove('with-video');
+  return played;
+}
+
+async function playGreeting(active, video = $('greetingVideo')) {
   video.currentTime = 0;
   try {
     await video.play();
   } catch {
-    return; // เล่นไม่ได้ก็ข้ามไปอัดเลย แขกไม่ต้องติดอยู่หน้านี้
+    return false; // เล่นไม่ได้ก็ข้ามไปอัดเลย แขกไม่ต้องติดอยู่หน้านี้
   }
   let last = -1;
   let stuck = 0;
@@ -212,6 +227,7 @@ async function playGreeting(active) {
     last = video.currentTime;
   }
   video.pause();
+  return true;
 }
 
 async function record(question, active) {
@@ -726,21 +742,34 @@ async function refreshPhoto() {
 }
 
 // วิดีโอทักทายที่ฝังมากับเว็บ เปลี่ยนไฟล์เมื่อไหร่ให้เปลี่ยนชื่อไฟล์ด้วย iPad จะได้โหลดใหม่
-const BUILTIN_GREETING = 'media/greeting-2.mp4';
+// วิดีโอที่ฝังมากับเว็บ เปลี่ยนไฟล์เมื่อไหร่ให้ตั้งชื่อใหม่ iPad จะรู้ว่าต้องโหลดใหม่
+const BUILTIN_GREETING = 'media/greeting-3.mp4';
+const BUILTIN_COUNTDOWN = 'media/countdown-1.mp4';
 let greetingRun = 0;
+let countdownUrl = null;
 
-async function builtinGreeting() {
-  const saved = await db.getValue('builtinGreeting');
-  if (saved?.name === BUILTIN_GREETING) return saved;
+const builtinGreeting = () => builtinVideo(BUILTIN_GREETING, 'builtinGreeting');
+
+async function builtinVideo(path, key) {
+  const saved = await db.getValue(key);
+  if (saved?.name === path) return saved;
   try {
-    const response = await fetch(BUILTIN_GREETING, { cache: 'no-store' });
+    const response = await fetch(path, { cache: 'no-store' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const asset = { name: BUILTIN_GREETING, type: 'video/mp4', data: await response.arrayBuffer() };
-    await db.setValue('builtinGreeting', asset); // เก็บไว้ในเครื่อง วันงานไม่ต้องมีเน็ตก็เล่นได้
+    const asset = { name: path, type: 'video/mp4', data: await response.arrayBuffer() };
+    await db.setValue(key, asset); // เก็บไว้ในเครื่อง วันงานไม่ต้องมีเน็ตก็เล่นได้
     return asset;
   } catch {
     return saved ?? null; // โหลดไม่ได้ ใช้ตัวเก่าที่เคยเก็บไว้ก่อน
   }
+}
+
+async function refreshCountdown() {
+  const stored = await builtinVideo(BUILTIN_COUNTDOWN, 'builtinCountdown');
+  if (!stored) return;
+  countdownUrl = URL.createObjectURL(new Blob([stored.data], { type: stored.type }));
+  $('countdownVideo').src = countdownUrl;
+  $('countdownVideo').load();
 }
 
 async function refreshGreeting() {
@@ -977,7 +1006,7 @@ async function start() {
   fillForm();
   applySettings();
   renderHook();
-  await Promise.all([refreshPhoto(), refreshGreeting(), refreshClips(), refreshStorage()]);
+  await Promise.all([refreshPhoto(), refreshGreeting(), refreshCountdown(), refreshClips(), refreshStorage()]);
   let lastState = '';
   setupCloud({
     nameOf: fileName,

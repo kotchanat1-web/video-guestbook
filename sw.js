@@ -1,6 +1,6 @@
 // เก็บตัวแอปไว้ในเครื่อง ให้เปิดได้โดยไม่ต้องมีเน็ต
 // มีเน็ตจะโหลดของใหม่เองทุกครั้ง แต่เปลี่ยนเลขนี้ทุกครั้งที่แก้ เพื่อให้หน้าที่เปิดค้างไว้รู้ว่ามีเวอร์ชันใหม่
-const VERSION = 'guestbook-v21';
+const VERSION = 'guestbook-v22';
 const FILES = [
   './', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/cloud.js', 'js/db.js', 'js/hook.js', 'js/media.js', 'js/qr.js',

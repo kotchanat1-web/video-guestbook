@@ -96,6 +96,7 @@ let thanksTimer = 0;
 // เบราว์เซอร์ในแอปแชต (LINE, Messenger, IG) มักใช้กล้องไม่ได้
 const IN_APP_BROWSER = /\bLine\/|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|KAKAOTALK/i.test(navigator.userAgent);
 let updateReady = false; // มีแอปเวอร์ชันใหม่รออยู่
+let fromLink = false; // เปิดบูธจากลิงก์ให้ญาติลองอัด
 let qrUid = '';       // คลิปที่ QR บนจอชี้ไป
 let qrUntil = 0;
 let problemTimer = 0;
@@ -298,11 +299,72 @@ async function finishRecording(failure) {
   checkSilence(current);
   setText('thanksHint', hook.lifted || settings.device !== 'phone' ? word('putBack') : '');
   const qr = settings.qr && settings.cloud && showQr(current.uid);
+  showLetter(settings.cloud ? current.uid : '');
   setState('thanks');
   if (hook.lifted) beep(660, 0.25);
   // ถ้าหูยังยกอยู่ ให้รอจนวาง ไม่อย่างนั้นจะกลับหน้ารอทั้งที่หูยังไม่เข้าที่
-  thanksTimer = setTimeout(() => { if (state === 'thanks' && !hook.lifted) goIdle(); }, qr ? QR_SECONDS * 1000 : 5000);
+  const thanksAt = performance.now();
+  const leave = () => {
+    if (state !== 'thanks') return;
+    if (hook.lifted || holdForLetter(thanksAt)) thanksTimer = setTimeout(leave, 2000);
+    else goIdle();
+  };
+  thanksTimer = setTimeout(leave, qr ? QR_SECONDS * 1000 : 5000);
 }
+
+/* ---------- จดหมายรัก: แถบส่งคลิปขึ้น Drive บนหน้าขอบคุณ ---------- */
+
+const LETTER_HOLD_MS = 3 * 60 * 1000; // บูธในงาน: รอส่งเสร็จได้ไม่เกินนี้ แขกคนถัดไปจะได้ไม่ต้องรอ
+let letterUid = '';
+let letterShown = 0;
+let letterTicker = 0;
+
+const letterSent = () => Boolean(letterUid) && cloud.sent.has(letterUid);
+
+// ญาติที่อัดจากลิงก์: ค้างหน้านี้จนส่งเสร็จ  บูธในงาน: รอเฉพาะตอนกำลังส่ง และไม่เกิน 3 นาที
+function holdForLetter(since) {
+  if (!letterUid || letterSent() || !settings.cloud) return false;
+  if (fromLink) return true;
+  return cloud.state === 'sending' && performance.now() - since < LETTER_HOLD_MS;
+}
+
+function showLetter(uid) {
+  letterUid = uid;
+  letterShown = 0;
+  $('letterCard').hidden = !uid;
+  $('letterCard').classList.remove('sent');
+  clearInterval(letterTicker);
+  if (uid) letterTicker = setInterval(renderLetter, 200);
+  renderLetter();
+}
+
+function renderLetter() {
+  if (!letterUid) return;
+  if (state !== 'thanks' && state !== 'saving') { clearInterval(letterTicker); return; }
+  const sent = letterSent();
+  const mine = cloud.uid === letterUid && cloud.state === 'sending';
+  const real = sent ? 1 : mine ? cloud.progress : 0;
+  // Drive รับทีละก้อน ระหว่างรอก้อนถัดไปให้แถบค่อยๆ ขยับ ไม่ให้ดูค้าง (ไม่เกินก้อนที่กำลังส่ง)
+  const ceiling = mine && cloud.size ? Math.min(0.99, real + (4 * 1024 * 1024) / cloud.size) : real;
+  letterShown = sent ? 1 : Math.max(real, letterShown + (ceiling - letterShown) * 0.02);
+  const pct = Math.min(100, Math.floor(letterShown * 100));
+  $('letterFill').style.transform = `scaleX(${letterShown})`;
+  $('letterCard').querySelector('.letter-bar').setAttribute('aria-valuenow', pct);
+  setText('letterPct', `${pct}%`);
+  $('letterCard').classList.toggle('sent', sent);
+  setText('letterTitle', sent ? 'ส่งจดหมายรักถึงบ่าวสาวแล้ว ♥' : 'กำลังส่งจดหมายรักถึงบ่าวสาว');
+  setText('letterHint', sent ? 'ขอบคุณที่ร่วมอวยพรนะ'
+    : cloud.state === 'waiting' && (mine || cloud.uid === letterUid) ? 'เน็ตสะดุด กำลังลองส่งใหม่เอง อย่าเพิ่งปิดหน้านี้นะ'
+      : !mine ? 'กำลังเตรียมซอง อย่าเพิ่งปิดหน้านี้นะ'
+        : 'อย่าเพิ่งปิดหน้านี้นะ');
+  if (fromLink) $('qrDone').hidden = !sent;
+  if (sent) clearInterval(letterTicker);
+}
+
+// กำลังส่งอยู่แล้วจะปิดหน้า เบราว์เซอร์จะถามก่อน
+window.addEventListener('beforeunload', (e) => {
+  if (settings.cloud && (cloud.state === 'sending' || (letterUid && !letterSent()))) e.preventDefault();
+});
 
 // ไมค์ถูกปิดเสียงที่ตัวไมค์หรือสายหลวม: ภาพมาแต่เสียงเงียบ ให้ทีมงานรู้ตั้งแต่คลิปแรก
 function checkSilence(take) {
@@ -338,7 +400,9 @@ function hideQr() {
 }
 
 function renderQrStatus() {
+  renderLetter();
   if (!qrUid) return;
+  $('qrStatus').hidden = Boolean(letterUid); // มีแถบจดหมายรักบอกสถานะแล้ว
   setText('qrStatus', cloud.sent.has(qrUid) ? 'วิดีโอพร้อมแล้ว'
     : cloud.uid === qrUid && cloud.state === 'sending' ? `กำลังส่งวิดีโอ ${Math.round(cloud.progress * 100)}% สแกนเก็บไว้ได้เลย`
       : 'สแกนเก็บไว้ได้เลย วิดีโอจะพร้อมในอีกสักครู่');
@@ -1071,6 +1135,7 @@ async function start() {
 // เข้าหน้าบูธทันทีโดยยังไม่เปิดกล้อง หลายเบราว์เซอร์ยอมให้เปิดกล้องเฉพาะตอนแตะ
 // แขกแตะหัวใจครั้งแรก runSession จะขอกล้องและไมค์ แล้วนับถอยหลังต่อเลย
 function enterBoothFromLink() {
+  fromLink = true;
   hideNotice();
   unlockAudio();
   navigator.storage?.persist?.();

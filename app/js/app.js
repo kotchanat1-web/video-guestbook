@@ -1065,10 +1065,21 @@ async function start() {
   }
   if (location.hash.startsWith('#connect=')) history.replaceState(null, '', location.pathname + location.search);
   if (setup) await connectWith(setup.url, setup.key);
-  if (setup && toBooth) {
-    await openBooth();
-    if (state === 'staff') showNotice(`${$('notice').hidden ? '' : $('notice').textContent + ' · '}แตะ "เปิดบูธ" มุมขวาบน แล้วอนุญาตกล้องและไมค์`);
-  }
+  if (setup && toBooth) enterBoothFromLink();
+}
+
+// เข้าหน้าบูธทันทีโดยยังไม่เปิดกล้อง หลายเบราว์เซอร์ยอมให้เปิดกล้องเฉพาะตอนแตะ
+// แขกแตะหัวใจครั้งแรก runSession จะขอกล้องและไมค์ แล้วนับถอยหลังต่อเลย
+function enterBoothFromLink() {
+  hideNotice();
+  unlockAudio();
+  navigator.storage?.persist?.();
+  keepAwake();
+  applySettings();
+  hook.reset();
+  session += 1;
+  hideQr();
+  setState('idle');
 }
 
 

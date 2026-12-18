@@ -476,7 +476,8 @@ async function openBooth() {
   const audioReady = unlockAudio();
   if (idleLoop()) playIdleVideo(); // เริ่มเล่นในจังหวะแตะ iPad จึงยอมให้มีเสียง
   else if (greetingUrl) unlockGreeting();
-  await audioReady;
+  // เปิดเองจากลิงก์ (ไม่มีการแตะ) เสียงยังไม่ปลดล็อก ไม่ต้องรอ แตะครั้งแรกจะปลดให้
+  await Promise.race([audioReady, wait(500)]);
   if (!streamIsLive()) await restoreStream();
   if (!streamIsLive()) return;
   navigator.storage?.persist?.();
@@ -682,6 +683,7 @@ $('cloudUrl').addEventListener('input', () => {
 
 async function connectWith(url, key) {
   hideNotice();
+  let connected = false;
   const button = $('cloudForm').querySelector('button');
   $('cloudUrl').value = url;
   $('cloudKey').value = key;
@@ -692,6 +694,7 @@ async function connectWith(url, key) {
     settings.cloud = { url, key };
     saveSettings();
     connectCloud(settings.cloud);
+    connected = true;
     showNotice(free !== null && free < 5e9
       ? `เชื่อมต่อ Google Drive แล้ว แต่เหลือที่แค่ ${gb(free)} อาจไม่พอ`
       : 'เชื่อมต่อ Google Drive แล้ว คลิปจะสำรองขึ้น Drive เอง');
@@ -702,6 +705,7 @@ async function connectWith(url, key) {
   button.textContent = 'เชื่อมต่อ';
   $('cloudKey').value = '';
   renderCloud();
+  return connected;
 }
 
 confirmTwice($('cloudOff'), () => 'แตะอีกครั้งเพื่อหยุดสำรอง', () => {
@@ -1049,10 +1053,22 @@ async function start() {
   });
   connectCloud(settings.cloud);
 
+  // ลิงก์ให้ญาติลองอัด: ...#connect=...&booth เชื่อม Drive แล้วเข้าหน้าบูธเลย
   const setup = readSetupLink(location.hash);
+  const toBooth = /[#&]booth\b/.test(location.hash);
   if (location.hash.startsWith('#connect=')) history.replaceState(null, '', location.pathname + location.search);
-  if (setup) await connectWith(setup.url, setup.key);
+  if (setup && (await connectWith(setup.url, setup.key)) && toBooth) await openBooth();
 }
+
+// แตะครั้งแรกปลดล็อกเสียง สำหรับบูธที่เปิดเองจากลิงก์ วิดีโอหน้าแรกจะได้มีเสียงในรอบถัดไป
+document.addEventListener('pointerdown', () => {
+  unlockAudio();
+  const video = $('idleVideo');
+  if (state === 'idle' && video.muted && settings.greetingSound) {
+    video.muted = false;
+    video.play().catch(() => { video.muted = true; });
+  }
+}, { capture: true });
 start();
 
 window.addEventListener('pagehide', closeStream);

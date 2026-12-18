@@ -299,7 +299,7 @@ async function finishRecording(failure) {
   }
   checkSilence(current);
   setText('thanksHint', hook.lifted || settings.device !== 'phone' ? word('putBack') : '');
-  const quick = settings.boothMode && !fromLink; // โหมดตู้ในงาน: ไม่ขึ้น QR ไม่รอส่ง
+  const quick = settings.boothMode; // โหมดตู้ในงาน (ทีมงานติ๊กเอง): ไม่ขึ้น QR ไม่รอส่ง ใช้เสมอแม้แท็บนี้เคยเปิดจากลิงก์ญาติ
   const qr = !quick && settings.qr && settings.cloud && showQr(current.uid);
   showLetter(!quick && settings.cloud ? current.uid : '');
   setState('thanks');

@@ -502,7 +502,9 @@ function micMissing() {
 function updateIdleWarning() {
   const el = $('idleWarning');
   const text = micMissing() ? word('micLost')
-    : lastSilent ? 'ทีมงาน: คลิปล่าสุดแทบไม่มีเสียง เช็กไมค์และปุ่มปิดเสียงบนไมค์' : '';
+    : lastSilent ? 'ทีมงาน: คลิปล่าสุดแทบไม่มีเสียง เช็กไมค์และปุ่มปิดเสียงบนไมค์'
+      // ไอคอนบนหน้าจอโฮม iPad มีที่เก็บแยกจาก Safari เพิ่มใหม่แล้วต้องเชื่อม Drive ใหม่
+      : !settings.cloud ? 'ทีมงาน: เครื่องนี้ยังไม่ได้เชื่อม Google Drive คลิปจะเก็บไว้ในเครื่องนี้เท่านั้น' : '';
   el.hidden = !text;
   el.textContent = text;
 }
@@ -1137,7 +1139,15 @@ async function start() {
     return;
   }
   if (location.hash.startsWith('#connect=')) history.replaceState(null, '', location.pathname + location.search);
-  if (setup) await connectWith(setup.url, setup.key);
+  if (setup) {
+    // จำการเชื่อมต่อไว้ก่อนเลย เน็ตช้าหรือหลุดตอนเปิดลิงก์ คิวจะส่งเองเมื่อกลับมา
+    settings.cloud = { url: setup.url, key: setup.key };
+    saveSettings();
+    connectCloud(settings.cloud);
+    const check = connectWith(setup.url, setup.key); // เช็กกับ Drive (ไม่กี่วินาที)
+    if (!autoBooth) await check; // ตั้งค่า iPad: รอดูผล  ลิงก์ญาติ: เข้าบูธเลยไม่ต้องรอ
+    else check.then(() => { if (state !== 'staff') hideNotice(); }); // ข้อความเชื่อมต่อเป็นของทีมงาน ไม่ขึ้นทับหน้าบูธ
+  }
   if (setup && toBooth) sessionStorage.setItem('relative', '1');
   if (autoBooth) enterBoothFromLink();
 }
@@ -1155,6 +1165,7 @@ function enterBoothFromLink() {
   session += 1;
   hideQr();
   setState('idle');
+  updateIdleWarning();
   $('welcome').hidden = false; // แตะการ์ดนี้ครั้งเดียว ได้ทั้งเสียงวิดีโอ กล้อง และไมค์
 }
 

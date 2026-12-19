@@ -991,10 +991,24 @@ let batch = null; // ไฟล์ที่เตรียมไว้แล้�
 
 const two = (n) => String(n).padStart(2, '0');
 
+// รหัสเครื่องสั้นๆ ในชื่อไฟล์ เลขลำดับนับแยกแต่ละเครื่อง หลายเครื่องส่งเข้า Drive เดียวกันชื่อจะได้ไม่ซ้ำ
+const deviceTag = (() => {
+  try {
+    let tag = localStorage.getItem('deviceTag');
+    if (!/^[a-z0-9]{4}$/.test(tag || '')) {
+      tag = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+      localStorage.setItem('deviceTag', tag);
+    }
+    return tag;
+  } catch {
+    return 'xxxx';
+  }
+})();
+
 function fileName(clip) {
   const d = new Date(clip.createdAt);
   const ext = clip.type.includes('webm') ? 'webm' : 'mp4';
-  return `guestbook-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}-${String(clip.id).padStart(3, '0')}.${ext}`;
+  return `guestbook-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}-${deviceTag}-${String(clip.id).padStart(3, '0')}.${ext}`;
 }
 
 async function refreshClips() {

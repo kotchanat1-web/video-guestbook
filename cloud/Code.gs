@@ -5,19 +5,30 @@
 // ถ้าเปิด QR ในแอป คลิปที่ส่งมาจะเปิดให้ทุกคนที่มีลิงก์ดูได้ ลิงก์สุ่มยาวจนเดาไม่ได้
 
 const FOLDER_NAME = 'Wedding Video Guestbook';
-const MAX_SIZE = 2 * 1024 * 1024 * 1024;
+// คลิปยาวสุดในแอป (3 นาที ชัดสูง) ประมาณ 115 MB เผื่อไว้ แต่ไม่ให้ใครส่งไฟล์ใหญ่มาจน Drive เต็ม
+const MAX_SIZE = 300 * 1024 * 1024;
 
-// กด Run ฟังก์ชันนี้ 1 ครั้ง แล้วคัดลอกรหัสจาก Execution log ไปใส่ในแอป
+// มี 2 รหัส ใช้ส่งคลิปได้เหมือนกัน
+//   key      สำหรับ iPad ตู้งาน เก็บไว้กับทีมงาน
+//   guestKey สำหรับลิงก์ที่ส่งให้ญาติ ถ้าลิงก์หลุดไปไกล ลบอันนี้แล้ว Run setup ใหม่ ตู้งานไม่สะดุด
+// กด Run ฟังก์ชันนี้ แล้วคัดลอกรหัสจาก Execution log ไปใส่ในแอป
 function setup() {
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('folder')) {
     const folder = Drive.Files.create({ name: FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' });
     props.setProperty('folder', folder.id);
   }
-  if (!props.getProperty('key')) {
+  if (!props.getProperty('twoKeys')) {
+    // ทำครั้งเดียว: รุ่นเดิมมีรหัสเดียวและส่งให้ญาติไปแล้ว ให้รหัสนั้นเป็นรหัสญาติต่อ ลิงก์เดิมยังใช้ได้
+    // แล้วออกรหัสใหม่ที่ยังไม่เคยหลุดให้ตู้งาน
+    if (props.getProperty('key')) props.setProperty('guestKey', props.getProperty('key'));
     props.setProperty('key', Utilities.getUuid());
+    props.setProperty('twoKeys', '1');
   }
-  console.log('รหัสเชื่อมต่อ: ' + props.getProperty('key'));
+  if (!props.getProperty('key')) props.setProperty('key', Utilities.getUuid());
+  if (!props.getProperty('guestKey')) props.setProperty('guestKey', Utilities.getUuid());
+  console.log('รหัส iPad ตู้งาน: ' + props.getProperty('key'));
+  console.log('รหัสลิงก์ญาติ: ' + props.getProperty('guestKey'));
 }
 
 function doPost(e) {
@@ -33,8 +44,8 @@ function doPost(e) {
 
 function handle(request) {
   const props = PropertiesService.getScriptProperties();
-  const key = props.getProperty('key');
-  if (!key || request.key !== key) return { ok: false, error: 'bad-key' };
+  const keys = [props.getProperty('key'), props.getProperty('guestKey')].filter(Boolean);
+  if (!request.key || keys.indexOf(request.key) < 0) return { ok: false, error: 'bad-key' };
 
   if (request.action === 'ping') return ping();
 

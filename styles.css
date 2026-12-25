@@ -128,6 +128,14 @@ body:not([data-device="phone"]) #touchStop { background: var(--red-dark); border
   color: var(--pink);
   font-size: clamp(1.05rem, 2.6vmin, 1.6rem);
 }
+/* กล้องมือถือแทนกล้องในหน้าเว็บ มีเฉพาะลิงก์แขก */
+.phone-camera { display: none; flex-direction: column; align-items: center; gap: 0.6rem; }
+[data-guest] .problem .phone-camera, [data-guest="chat"] .idle .phone-camera { display: flex; }
+.phone-camera .guest-button { display: inline-flex; align-items: center; margin: 0; }
+.problem .phone-camera { margin-top: 4vmin; }
+.problem .phone-camera .guest-button { background: var(--red-dark); border-color: var(--red-dark); color: var(--white); font-weight: 700; }
+.pick-file { min-height: 44px; display: inline-flex; align-items: center; padding: 0 1em; text-decoration: underline; font-size: 1.05rem; }
+.file-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .guest-button:active { background: var(--red-dark); border-color: var(--red-dark); color: var(--white); }
 .cancel { position: absolute; margin: 0; left: max(4vmin, env(safe-area-inset-left)); bottom: max(4vmin, env(safe-area-inset-bottom)); }
 [data-device="phone"] .cancel { display: none; }

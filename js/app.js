@@ -4,7 +4,7 @@ import { cloud, setupCloud, connectCloud, testCloud, syncNow, shareLink, resumeC
 import { qrSvg } from './qr.js';
 import {
   media, unlockAudio, beep, wait, openStream, closeStream, streamIsLive,
-  refreshMics, micLevel, meterLive, startRecording, isExternalMic, IS_IPAD, bytesPerMinute,
+  refreshMics, micLevel, meterLive, startRecording, saveVideoFile, isExternalMic, IS_IPAD, bytesPerMinute,
 } from './media.js';
 
 const $ = (id) => document.getElementById(id);
@@ -94,10 +94,11 @@ let questionIndex = 0;
 let greetingUrl = null;
 let photoUrl = null;
 let thanksTimer = 0;
-// เบราว์เซอร์ในแอปแชต (LINE, Messenger, IG) มักใช้กล้องไม่ได้
+// เบราว์เซอร์ในแอปแชต (LINE, Messenger, IG) บางเครื่องเปิดกล้องในหน้าเว็บไม่ได้ จึงมีปุ่มกล้องมือถือสำรองไว้
 const IN_APP_BROWSER = /\bLine\/|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|KAKAOTALK/i.test(navigator.userAgent);
 let updateReady = false; // มีแอปเวอร์ชันใหม่รออยู่
 let fromLink = false; // เปิดบูธจากลิงก์ให้ญาติลองอัด
+let phoneCamera = false; // แขกกำลังใช้แอปกล้องของมือถือ อย่าเพิ่งแย่งกล้องคืน
 let qrUid = '';       // คลิปที่ QR บนจอชี้ไป
 let qrUntil = 0;
 let problemTimer = 0;
@@ -185,6 +186,7 @@ function goIdle() {
 }
 
 async function runSession() {
+  phoneCamera = false;
   const run = ++session;
   const active = () => run === session;
 
@@ -312,13 +314,18 @@ async function finishRecording(failure) {
     return;
   }
   checkSilence(current);
+  showThanks(current.uid);
+}
+
+function showThanks(uid) {
   setText('thanksHint', hook.lifted || settings.device !== 'phone' ? word('putBack') : '');
   const quick = settings.boothMode; // โหมดตู้ในงาน (ทีมงานติ๊กเอง): ไม่ขึ้น QR ไม่รอส่ง ใช้เสมอแม้แท็บนี้เคยเปิดจากลิงก์ญาติ
-  const qr = !quick && settings.qr && settings.cloud && showQr(current.uid);
-  showLetter(!quick && settings.cloud ? current.uid : '');
+  const qr = !quick && settings.qr && settings.cloud && !chatGuest() && showQr(uid); // ใน LINE สแกนจอตัวเองไม่ได้
+  showLetter(!quick && settings.cloud ? uid : '');
   setState('thanks');
   if (hook.lifted) beep(660, 0.25);
   // ถ้าหูยังยกอยู่ ให้รอจนวาง ไม่อย่างนั้นจะกลับหน้ารอทั้งที่หูยังไม่เข้าที่
+  if (chatGuest() && letterUid) return; // ค้างไว้ให้เห็นว่าส่งถึงแล้ว แขกปิดหน้าหรือกดอัดอีกคลิปเอง
   const thanksAt = performance.now();
   const leave = () => {
     if (state !== 'thanks') return;
@@ -326,6 +333,54 @@ async function finishRecording(failure) {
     else goIdle();
   };
   thanksTimer = setTimeout(leave, qr ? QR_SECONDS * 1000 : quick ? 2500 : 5000);
+}
+
+/* ---------- ลิงก์แขก: ถ่ายด้วยแอปกล้องของมือถือ ---------- */
+
+const MAX_FILE = 300 * 1024 * 1024; // ตรงกับ MAX_SIZE ใน cloud/Code.gs
+const chatGuest = () => fromLink && IN_APP_BROWSER;
+
+for (const id of ['shootFile', 'pickFile']) {
+  const input = $(id);
+  input.addEventListener('click', () => { // มาจาก label ในจังหวะแตะ
+    phoneCamera = true;
+    if (state === 'idle') session += 1; // เผื่อกำลังรอเปิดกล้องในหน้าเว็บอยู่
+    $('idleVideo').pause();
+    closeStream(); // คืนกล้องให้แอปกล้อง
+  });
+  input.addEventListener('cancel', () => { if (state === 'idle') playIdleVideo(); });
+  input.addEventListener('change', () => {
+    const file = input.files[0];
+    if (file) usePhoneVideo(file).finally(() => { input.value = ''; });
+  });
+}
+
+async function usePhoneVideo(file) {
+  if (state !== 'idle' && state !== 'problem') return;
+  const run = ++session;
+  clearTimeout(problemTimer);
+  if (file.type && !file.type.startsWith('video/')) {
+    showProblem(new Error('ไฟล์นี้ไม่ใช่วิดีโอ ลองเลือกใหม่อีกครั้ง'));
+    return;
+  }
+  if (file.size > MAX_FILE) {
+    showProblem(new Error('วิดีโอใหญ่เกินไป ลองถ่ายให้สั้นลง ไม่เกิน 1 นาที'));
+    return;
+  }
+  if (file.size < db.EMPTY_CLIP) {
+    showProblem(new Error('วิดีโอสั้นเกินไป ลองถ่ายใหม่อีกครั้ง'));
+    return;
+  }
+  setState('saving');
+  let clip;
+  try {
+    clip = await saveVideoFile(file);
+  } catch (error) {
+    if (run === session) showProblem(error);
+    return;
+  }
+  syncNow();
+  if (run === session) showThanks(clip.uid);
 }
 
 /* ---------- จดหมายรัก: แถบส่งคลิปขึ้น Drive บนหน้าขอบคุณ ---------- */
@@ -369,11 +424,12 @@ function renderLetter() {
   setText('letterPct', `${pct}%`);
   $('letterCard').classList.toggle('sent', sent);
   setText('letterTitle', sent ? 'ส่งจดหมายรักถึงบ่าวสาวแล้ว ♥' : 'กำลังส่งจดหมายรักถึงบ่าวสาว');
-  setText('letterHint', sent ? 'ขอบคุณที่ร่วมอวยพรนะ'
+  setText('letterHint', sent ? (chatGuest() ? 'เสร็จแล้ว ปิดหน้านี้ได้เลย' : 'ขอบคุณที่ร่วมอวยพรนะ')
     : cloud.state === 'waiting' && (mine || cloud.uid === letterUid) ? 'เน็ตสะดุด กำลังลองส่งใหม่เอง อย่าเพิ่งปิดหน้านี้นะ'
       : !mine ? 'กำลังเตรียมซอง อย่าเพิ่งปิดหน้านี้นะ'
         : 'อย่าเพิ่งปิดหน้านี้นะ');
   if (fromLink) $('qrDone').hidden = !sent;
+  $('letterAgain').hidden = !(sent && chatGuest());
   if (sent) clearInterval(letterTicker);
 }
 
@@ -428,7 +484,11 @@ function showProblem(error) {
   session += 1;
   clearTimeout(problemTimer);
   // พื้นที่เต็มหรือไม่ได้อนุญาตกล้อง ลองใหม่เองก็ไม่หาย ต้องให้ทีมงานแก้
-  const retry = !['QuotaExceededError', 'NotAllowedError'].includes(error?.name);
+  // ลิงก์แขก: ไม่มีทีมงานให้เรียก ให้ถ่ายด้วยกล้องมือถือแทน ไม่ลองเปิดเองซ้ำๆ
+  const retry = !fromLink && !['QuotaExceededError', 'NotAllowedError'].includes(error?.name);
+  setText('problemTitle', fromLink ? 'อัดในหน้านี้ไม่สำเร็จ' : 'ขอเวลาสักครู่');
+  setText('problemSub', fromLink ? 'ไม่เป็นไร ถ่ายด้วยกล้องมือถือแล้วส่งได้เลย' : 'กรุณาเรียกทีมงานที่บูธ');
+  setText('problemRetry', fromLink ? 'ลองอัดในหน้านี้อีกครั้ง' : 'ทีมงาน: แตะเพื่อเปิดระบบใหม่');
   setText('problemDetail', describe(error) + (retry ? ' · ระบบกำลังลองเปิดใหม่เอง' : ''));
   setState('problem');
   if (retry) problemTimer = setTimeout(autoRecover, RECOVER_DELAY);
@@ -450,6 +510,8 @@ async function autoRecover() {
 }
 
 function describe(error) {
+  if (fromLink && error?.name === 'QuotaExceededError') return 'พื้นที่ในมือถือเต็ม';
+  if (fromLink && error?.name === 'NotAllowedError') return 'แอปนี้ยังไม่ได้รับอนุญาตให้ใช้กล้องหรือไมค์';
   if (error?.name === 'QuotaExceededError') return 'พื้นที่ใน iPad เต็ม ให้ส่งออกและลบคลิปเก่าก่อน';
   if (error?.name === 'NotAllowedError') return 'ยังไม่ได้อนุญาตกล้องหรือไมค์ เปิดได้ที่ การตั้งค่า > แอป > Safari > กล้อง และไมโครโฟน';
   if (error?.name === 'NotFoundError') return 'ไม่พบกล้องหรือไมค์';
@@ -471,6 +533,7 @@ function restoreStream() {
       await showStream();
       watchTracks();
     } catch (error) {
+      if (phoneCamera) return; // แขกไปใช้กล้องมือถือแล้ว
       if (state !== 'staff') showProblem(error);
       else showNotice(describe(error));
     } finally {
@@ -541,7 +604,7 @@ document.addEventListener('visibilitychange', () => {
   if (state === 'staff') return;
   keepAwake();
   if (state === 'idle') playIdleVideo();
-  if (state === 'idle' && !streamIsLive()) restoreStream();
+  if (state === 'idle' && !streamIsLive() && !phoneCamera) restoreStream();
 });
 
 async function keepAwake() {
@@ -554,6 +617,7 @@ async function keepAwake() {
 /* ================= เปิดและปิดบูธ ================= */
 
 async function openBooth() {
+  phoneCamera = false;
   document.activeElement?.blur();
   sessionStorage.removeItem('stayStaff');
   hideNotice();
@@ -564,7 +628,7 @@ async function openBooth() {
   // เปิดเองจากลิงก์ (ไม่มีการแตะ) เสียงยังไม่ปลดล็อก ไม่ต้องรอ แตะครั้งแรกจะปลดให้
   await Promise.race([audioReady, wait(500)]);
   if (!streamIsLive()) await restoreStream();
-  if (!streamIsLive()) return;
+  if (!streamIsLive() || phoneCamera) return;
   navigator.storage?.persist?.();
   keepAwake();
   applySettings();
@@ -632,7 +696,9 @@ for (const button of document.querySelectorAll('.cancel')) {
 }
 $('problemRetry').addEventListener('click', openBooth);
 $('qrDone').addEventListener('click', () => { if (state === 'thanks') goIdle(); });
+$('letterAgain').addEventListener('click', () => { if (state === 'thanks') goIdle(); });
 document.querySelector('.thanks').addEventListener('click', () => {
+  if (chatGuest() && letterUid) return; // กันแตะโดนระหว่างส่ง
   if (state !== 'thanks' || qrUid) return; // มี QR อยู่ ต้องแตะปุ่มเสร็จแล้ว กันแตะโดนตอนสแกน
   hook.reset(); // ทางออกเมื่อสวิตช์ค้าง
   goIdle();
@@ -1007,7 +1073,7 @@ const deviceTag = (() => {
 
 function fileName(clip) {
   const d = new Date(clip.createdAt);
-  const ext = clip.type.includes('webm') ? 'webm' : 'mp4';
+  const ext = clip.type.includes('webm') ? 'webm' : clip.type.includes('quicktime') ? 'mov' : 'mp4';
   return `guestbook-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}-${deviceTag}-${String(clip.id).padStart(3, '0')}.${ext}`;
 }
 
@@ -1197,12 +1263,13 @@ async function start() {
   // เปิดเว็บเมื่อไหร่ก็เข้าหน้าบูธเลย ยกเว้นทีมงานเพิ่งออกจากบูธมาตั้งค่า (จำไว้เฉพาะแท็บนี้)
   // และลิงก์เชื่อม Drive ที่ไม่มี &booth ซึ่งใช้ตั้งค่า iPad ตู้ในงาน
   const autoBooth = setup ? toBooth : !sessionStorage.getItem('stayStaff');
-  if (autoBooth && IN_APP_BROWSER) {
-    // แอปแชตใช้กล้องไม่ได้ ไม่แตะลิงก์ไว้ เปิดต่อใน Safari หรือ Chrome แล้วจะยังมีรหัสครบ
-    showNotice('เปิดอยู่ในแอปแชต ซึ่งใช้กล้องไม่ได้ กดเมนู ⋯ หรือไอคอนเข็มทิศ แล้วเลือก "เปิดใน Safari" หรือ "เปิดในเบราว์เซอร์"');
+  if (autoBooth && IN_APP_BROWSER && !setup && !settings.cloud) {
+    // LINE ตัดส่วนหลัง # ของลิงก์รุ่นเก่าทิ้ง ถ้าให้อัดต่อ คลิปจะค้างในมือถือ ไม่ถึงบ่าวสาว
+    showNotice('ลิงก์นี้ไม่ครบ คลิปจะส่งไม่ถึงบ่าวสาว ขอลิงก์ใหม่จากคนที่ส่งให้นะ');
     return;
   }
-  if (setup) history.replaceState(null, '', location.pathname); // ลบรหัสออกจากแถบที่อยู่และประวัติ
+  // ในแอปแชตคงลิงก์ไว้ เผื่อแขกกด "เปิดในเบราว์เซอร์อื่น" จะได้ยังมีรหัสครบ
+  if (setup && !IN_APP_BROWSER) history.replaceState(null, '', location.pathname); // ลบรหัสออกจากแถบที่อยู่และประวัติ
   if (setup) {
     // จำการเชื่อมต่อไว้ก่อนเลย เน็ตช้าหรือหลุดตอนเปิดลิงก์ คิวจะส่งเองเมื่อกลับมา
     settings.cloud = { url: setup.url, key: setup.key };
@@ -1220,6 +1287,7 @@ async function start() {
 // เบราว์เซอร์ให้เปิดเสียงและกล้องได้เฉพาะตอนแตะ การ์ดนี้จึงเป็นการแตะครั้งเดียวที่ได้ทั้งหมด
 function enterBoothFromLink() {
   fromLink = sessionStorage.getItem('relative') === '1'; // ญาติที่เปิดจากลิงก์ รีเฟรชแล้วก็ยังนับ
+  if (fromLink) document.body.dataset.guest = IN_APP_BROWSER ? 'chat' : 'web';
   hideNotice();
   unlockAudio();
   navigator.storage?.persist?.();

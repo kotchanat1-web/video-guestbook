@@ -133,6 +133,24 @@ export function micLevel() {
   return Math.min(1, Math.max(0, (db + 60) / 50));
 }
 
+// วิดีโอที่ถ่ายด้วยแอปกล้องของมือถือ เก็บลงเครื่องเหมือนคลิปที่อัดในหน้าเว็บ แล้วเข้าคิวส่งเดียวกัน
+export async function saveVideoFile(file) {
+  const uid = newUid();
+  const type = file.type || 'video/mp4';
+  const id = await createClip({ createdAt: Date.now(), uid, type, question: '', status: 'recording', imported: true, size: 0, seconds: 0, exported: false });
+  const PIECE = 4 * 1024 * 1024;
+  try {
+    for (let seq = 0; seq * PIECE < file.size; seq++) {
+      await addChunk(id, seq, await file.slice(seq * PIECE, (seq + 1) * PIECE).arrayBuffer());
+    }
+    await updateClip(id, { status: 'saved', size: file.size });
+  } catch (error) {
+    await deleteClip(id).catch(() => {});
+    throw error;
+  }
+  return { id, uid };
+}
+
 function pickType() {
   return ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm']
     .find((t) => MediaRecorder.isTypeSupported(t)) ?? '';

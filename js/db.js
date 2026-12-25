@@ -132,7 +132,8 @@ export async function recoverClips() {
   for (const clip of await listClips()) {
     if (clip.status !== 'recording') continue;
     const blob = await readClip(clip);
-    if (blob.size < EMPTY_CLIP) {
+    // ไฟล์จากกล้องมือถือที่คัดลอกมาไม่ครบ เปิดไม่ได้ ต้นฉบับยังอยู่ในมือถือ
+    if (clip.imported || blob.size < EMPTY_CLIP) {
       await deleteClip(clip.id);
     } else {
       await updateClip(clip.id, { status: 'recovered', size: blob.size });

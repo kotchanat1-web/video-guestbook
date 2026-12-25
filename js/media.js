@@ -5,8 +5,9 @@ import { createClip, updateClip, addChunk, deleteClip, newUid, EMPTY_CLIP } from
 export const IS_IPAD = /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 
 // บน iPad ไมค์ในตัวมีคำว่า iPad ในชื่อ ที่เหลือคือไมค์ที่ต่อเพิ่ม ไม่ว่าจะยี่ห้ออะไร
-export const isExternalMic = (label) => /usb|headset|handset|external|หูฟัง/i.test(label)
-  || (IS_IPAD && label !== '' && !/ipad|iphone/i.test(label));
+// Android เรียกไมค์ในตัวเครื่องว่า "Headset earpiece" ไม่ใช่หูฟังที่ต่อเพิ่ม
+export const isExternalMic = (label) => !/earpiece/i.test(label) && (/usb|headset|handset|external|หูฟัง/i.test(label)
+  || (IS_IPAD && label !== '' && !/ipad|iphone/i.test(label)));
 const MIN_SECONDS = 2;
 const CAMERA_TIMEOUT = 15_000;
 
@@ -87,14 +88,15 @@ function request(micId) {
 }
 
 // preferredLabel: ชื่อไมค์ที่ทีมงานเลือกไว้ (ใช้ชื่อ เพราะรหัสอุปกรณ์เปลี่ยนได้เมื่อเปิดแอปใหม่)
-export async function openStream(preferredLabel) {
+// ownMic: มือถือของแขก ใช้ไมค์ที่เครื่องเลือกให้ ไม่ต้องหาไมค์ของตู้
+export async function openStream(preferredLabel, ownMic = false) {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('เปิดกล้องไม่ได้ ต้องเปิดแอปผ่านลิงก์ https เท่านั้น');
   }
   closeStream();
   media.stream = await request();
   await refreshMics();
-  const wanted = media.mics.find((m) => m.label === preferredLabel)
+  const wanted = ownMic ? null : media.mics.find((m) => m.label === preferredLabel)
     ?? media.mics.find((m) => isExternalMic(m.label));
   const current = media.stream.getAudioTracks()[0].label;
   if (wanted && wanted.label !== current) {

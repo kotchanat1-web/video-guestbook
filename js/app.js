@@ -338,6 +338,8 @@ function showThanks(uid) {
 /* ---------- ลิงก์แขก: ถ่ายด้วยแอปกล้องของมือถือ ---------- */
 
 const MAX_FILE = 300 * 1024 * 1024; // ตรงกับ MAX_SIZE ใน cloud/Code.gs
+// มือถือของแขกเอง ไม่ใช่ตู้ในงาน: ไม่มีไมค์ประจำตู้ให้เฝ้า
+const ownPhone = () => fromLink && !settings.boothMode;
 const chatGuest = () => fromLink && IN_APP_BROWSER;
 
 for (const id of ['shootFile', 'pickFile']) {
@@ -525,8 +527,8 @@ let restoring = null;
 function restoreStream() {
   restoring ??= (async () => {
     try {
-      await openStream(settings.micLabel);
-      if (!settings.micLabel && isExternalMic(media.micLabel)) {
+      await openStream(settings.micLabel, ownPhone());
+      if (!ownPhone() && !settings.micLabel && isExternalMic(media.micLabel)) {
         settings.micLabel = media.micLabel; // จำไว้ เพื่อเตือนได้ถ้าสายหลุด
         saveSettings();
       }
@@ -573,12 +575,13 @@ function watchTracks() {
 }
 
 function micMissing() {
-  return settings.micLabel !== '' && media.stream !== null && media.micLabel !== settings.micLabel;
+  return !ownPhone() && settings.micLabel !== '' && media.stream !== null && media.micLabel !== settings.micLabel;
 }
 
 function updateIdleWarning() {
   const el = $('idleWarning');
   const text = micMissing() ? word('micLost')
+    : lastSilent && ownPhone() ? 'คลิปล่าสุดแทบไม่มีเสียง ลองพูดใกล้มือถือแล้วอัดใหม่อีกครั้งนะ'
     : lastSilent ? 'ทีมงาน: คลิปล่าสุดแทบไม่มีเสียง เช็กไมค์และปุ่มปิดเสียงบนไมค์'
       // ไอคอนบนหน้าจอโฮม iPad มีที่เก็บแยกจาก Safari เพิ่มใหม่แล้วต้องเชื่อม Drive ใหม่
       : !settings.cloud ? 'ทีมงาน: เครื่องนี้ยังไม่ได้เชื่อม Google Drive คลิปจะเก็บไว้ในเครื่องนี้เท่านั้น' : '';
@@ -1273,6 +1276,7 @@ async function start() {
   if (setup) {
     // จำการเชื่อมต่อไว้ก่อนเลย เน็ตช้าหรือหลุดตอนเปิดลิงก์ คิวจะส่งเองเมื่อกลับมา
     settings.cloud = { url: setup.url, key: setup.key };
+    if (toBooth && !settings.boothMode) settings.micLabel = ''; // ล้างไมค์ที่รุ่นก่อนจำไว้ผิดๆ บนมือถือแขก
     saveSettings();
     connectCloud(settings.cloud);
     const check = connectWith(setup.url, setup.key); // เช็กกับ Drive (ไม่กี่วินาที)

@@ -53,6 +53,10 @@
           </svg>
           <span class="label" data-word="start"></span>
         </button>
+        <div class="phone-camera">
+          <label class="guest-button" for="shootFile">ถ่ายด้วยกล้องมือถือ</label>
+          <label class="pick-file" for="pickFile">หรือเลือกวิดีโอที่ถ่ายไว้แล้ว</label>
+        </div>
         <p class="date" id="date"></p>
         <p id="idleWarning" class="idle-warning" hidden></p>
       </div>
@@ -100,6 +104,7 @@
           <div class="letter-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span id="letterFill"></span></div>
           <p id="letterPct" class="letter-pct">0%</p>
           <p id="letterHint" class="letter-hint">อย่าเพิ่งปิดหน้านี้นะ</p>
+          <button id="letterAgain" class="guest-button" type="button" hidden>อัดอีกคลิป</button>
         </div>
       </div>
       <div id="qrCard" class="qr-card" hidden>
@@ -111,8 +116,12 @@
     </section>
 
     <section class="screen problem">
-      <h1>ขอเวลาสักครู่</h1>
-      <p class="sub">กรุณาเรียกทีมงานที่บูธ</p>
+      <h1 id="problemTitle">ขอเวลาสักครู่</h1>
+      <p id="problemSub" class="sub">กรุณาเรียกทีมงานที่บูธ</p>
+      <div class="phone-camera">
+        <label class="guest-button" for="shootFile">ถ่ายด้วยกล้องมือถือ</label>
+        <label class="pick-file" for="pickFile">หรือเลือกวิดีโอที่ถ่ายไว้แล้ว</label>
+      </div>
       <p id="problemDetail" class="detail"></p>
       <button id="problemRetry" class="guest-button" type="button">ทีมงาน: แตะเพื่อเปิดระบบใหม่</button>
     </section>
@@ -134,6 +143,10 @@
       </button>
      </div>
     </div>
+
+    <!-- ลิงก์แขก: บางเครื่องเปิดกล้องในหน้าเว็บของ LINE ไม่ได้ ใช้แอปกล้องของมือถือแทน -->
+    <input id="shootFile" class="file-hidden" type="file" accept="video/*" capture="user" tabindex="-1">
+    <input id="pickFile" class="file-hidden" type="file" accept="video/*" tabindex="-1">
 
     <!-- ทีมงาน: กดมุมขวาบนค้าง 3 วินาที -->
     <button id="staffCorner" type="button" aria-label="เมนูทีมงาน กดค้าง 3 วินาที"></button>
